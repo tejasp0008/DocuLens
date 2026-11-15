@@ -20,6 +20,11 @@ venv/
 .coverage
 htmlcov/
 
+# Secrets: API keys come from the environment, never the repo.
+.env
+.env.*
+!.env.example
+
 # OS / editor
 .DS_Store
 .idea/
