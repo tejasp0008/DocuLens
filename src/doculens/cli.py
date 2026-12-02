@@ -43,6 +43,16 @@ from doculens.privacy import preview
 from doculens.rag.corpus import CorpusError as ClauseCorpusError
 from doculens.rag.corpus import write_manifest
 from doculens.rules.engine import RuleConfigError, RuleEngine
+from doculens.vision.base import ClassifierError
+from doculens.vision.dataset import augmented_training_images
+from doculens.vision.dataset import build_corpus as build_classifier_corpus
+from doculens.vision.dataset import load_image as load_classifier_image
+from doculens.vision.dataset import load_manifest as load_classifier_manifest
+from doculens.vision.dataset import samples as classifier_samples
+from doculens.vision.evaluate import by_condition, confusion, marker_gap, predict_split
+from doculens.vision.evaluate import summarise as summarise_classifier
+from doculens.vision.registry import CLASSIFIERS, build_classifier
+from doculens.vision.registry import model_path as classifier_model_path
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +140,22 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         default=None,
         help="engines to compare (default: every implemented engine that is installed)",
+    )
+
+    train_cls = subparsers.add_parser(
+        "train-classifier", help="build the classification corpus and train a classifier"
+    )
+    train_cls.add_argument("--model", default=None, help="baseline | cnn")
+    train_cls.add_argument(
+        "--rebuild-corpus", action="store_true", help="regenerate the corpus before training"
+    )
+
+    eval_cls = subparsers.add_parser(
+        "eval-classifier", help="evaluate a trained classifier on the test split"
+    )
+    eval_cls.add_argument("--model", default=None, help="baseline | cnn")
+    eval_cls.add_argument(
+        "--all-models", action="store_true", help="evaluate every trained classifier"
     )
 
     subparsers.add_parser("hash-data", help="record SHA-256 hashes of all generated data")
@@ -674,6 +700,113 @@ def command_eval_ocr(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
+    """Build the classification corpus if needed and train a classifier.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    name = args.model or config.classifier.model
+    show = not args.no_progress
+
+    if args.rebuild_corpus or not config.paths.classifier_manifest.is_file():
+        manifest = build_classifier_corpus(config, show_progress=show)
+    else:
+        manifest = load_classifier_manifest(config)
+    counts = manifest.groupby(["split", "doc_type"]).size().unstack(fill_value=0)
+    print(f"\nClassification corpus: {len(manifest)} pages")
+    print("    " + counts.to_string().replace("\n", "\n    "))
+
+    training = classifier_samples(manifest, "train")
+    classifier = build_classifier(config, name)
+    started = time.perf_counter()
+    if name == "cnn":
+        classifier.fit_batches(
+            lambda epoch: augmented_training_images(config, training, epoch),
+            [s.doc_type for s in classifier_samples(manifest)],
+        )
+    else:
+        images = [load_classifier_image(config, s) for s in training]
+        classifier.fit(images, [s.doc_type for s in training])
+    elapsed = time.perf_counter() - started
+
+    destination = classifier_model_path(config, name)
+    classifier.save(destination)
+    print(f"\n  model:    {classifier.name} ({classifier.version()})")
+    print(f"  trained:  {len(training)} pages in {elapsed:.1f}s")
+    print(f"  saved:    {destination}")
+
+    validation = classifier_samples(manifest, "val")
+    if validation:
+        correct = sum(
+            classifier.predict(load_classifier_image(config, s)).doc_type == s.doc_type
+            for s in validation
+        )
+        print(f"  val acc:  {correct / len(validation):.4f}  (n={len(validation)}, clean pages)")
+    return EXIT_OK
+
+
+def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
+    """Evaluate trained classifiers on the test split and print real metrics.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    manifest = load_classifier_manifest(config)
+    test = classifier_samples(manifest, "test")
+    classes = tuple(sorted(manifest["doc_type"].unique()))
+    names = list(CLASSIFIERS) if args.all_models else [args.model or config.classifier.model]
+
+    frames = []
+    for name in names:
+        path = classifier_model_path(config, name)
+        if not path.is_file():
+            print(f"  (skipping {name}: no trained model at {path})", file=sys.stderr)
+            continue
+        classifier = build_classifier(config, name)
+        classifier.load(path)
+        results = predict_split(config, classifier, test, show_progress=not args.no_progress)
+        frames.append(results)
+
+        headline = summarise_classifier(results, classes)
+        print(f"\n=== {name}  ({results['model_version'].iloc[0]}) ===")
+        print(
+            f"  test split, marker present: accuracy {headline['accuracy']:.4f}  "
+            f"macro-F1 {headline['macro_f1']:.4f}  (n={int(headline['n'])} page-conditions, "
+            f"{len(test)} documents)"
+        )
+        print("\n  confusion matrix (rows true, columns predicted)")
+        print("    " + confusion(results, classes).to_string().replace("\n", "\n    "))
+        print("\n  accuracy by condition")
+        print("    " + by_condition(results).to_string(index=False).replace("\n", "\n    "))
+        print("\n  SPECIMEN marker ablation")
+        print("    " + marker_gap(results).to_string(index=False).replace("\n", "\n    "))
+
+    if not frames:
+        print("\nno trained classifier found; run `doculens train-classifier`", file=sys.stderr)
+        return EXIT_USAGE
+    combined = pd.concat(frames, ignore_index=True)
+    config.paths.ensure_dirs()
+    destination = config.paths.results_dir / "classifier_long.csv"
+    combined.to_csv(destination, index=False)
+    print(f"\n  long-format results: {destination}")
+    print(
+        "\n  Reported for synthetic, templated layouts: five fixed templates sharing a font,\n"
+        "  margins and field order. This is not evidence about real document classification."
+    )
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -687,6 +820,8 @@ _COMMANDS = {
     "check-data": command_check_data,
     "llm-check": command_llm_check,
     "eval-ocr": command_eval_ocr,
+    "train-classifier": command_train_classifier,
+    "eval-classifier": command_eval_classifier,
 }
 
 
@@ -715,6 +850,7 @@ def main(argv: list[str] | None = None) -> int:
         ClauseCorpusError,
         RuleConfigError,
         IntegrityError,
+        ClassifierError,
         LLMError,
         PromptError,
         OCRError,

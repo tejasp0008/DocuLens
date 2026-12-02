@@ -100,7 +100,17 @@ Closed in Session 2b (2026-12-02):
 - [x] `docs/EXTENDING.md` §2 and §7 updated; §7's "word-level confidences and geometry" item closed
 - [x] CLI `eval-ocr`, `make eval-ocr`; new tests for the interface and the harness
 
-## Session 3 — Learned vision (classifier; not started)
+## Session 3b — Classifier (done)
+
+- [x] `DocumentClassifier` Protocol with two implementations selected by `classifier.model`
+- [x] Baseline: 33 layout statistics into scikit-learn logistic regression
+- [x] Improved: timm ResNet-18 fine-tuned on CPU/MPS, seeded, degradations as augmentation
+- [x] Test-split metrics: accuracy, macro-F1, confusion matrix, accuracy per degradation and severity
+- [x] SPECIMEN marker ablation, present vs masked, both numbers reported
+- [x] `docs/MODEL_CARD.md` with the data, the metrics, the marker gap and the "synthetic, templated layouts" statement
+- [x] CLI `train-classifier` / `eval-classifier`, `make classifier`, 36 new tests
+
+## Session 3 — Learned vision (classifier; superseded by 3b)
 
 - [ ] Document classifier behind a Protocol, chosen by config; trained on train, selected on val, reported on test only
 - [ ] A trivial baseline (majority class) reported beside it, so the gain is attributable
@@ -204,6 +214,107 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 3b — 2026-12-03
+
+**Delivered.** Two classifiers behind one Protocol, the marker ablation, and a
+model card. 36 new tests, 428 total.
+
+**Results, test split, marker present (35 documents x 16 conditions = 560
+page-conditions per arm):**
+
+| model | accuracy | macro-F1 |
+| --- | --- | --- |
+| baseline (layout stats + logreg) | 0.7286 | 0.7522 |
+| cnn (resnet18, 12 epochs) | **0.8571** | **0.8585** |
+
+**Marker ablation:**
+
+| model | scope | present | masked | gap |
+| --- | --- | --- | --- | --- |
+| baseline | all classes | 0.7286 | 0.6893 | +0.0393 |
+| baseline | identity only | 0.8214 | 0.7232 | +0.0982 |
+| cnn | all classes | 0.8571 | 0.8357 | +0.0214 |
+| cnn | identity only | 0.8661 | 0.8125 | +0.0536 |
+
+- **A separate corpus was necessary, not preferred.** `manifest_clean.csv` has
+  two of the five layouts and the bundles have four, unbalanced (300 claim
+  forms to 46 driving licences) with no repair estimates at all. Training on
+  either would have measured the corpus. The classifier corpus is 24 per
+  layout, balanced by construction, split 12/5/7 before training.
+- **Epochs chosen on validation, never test.** 6 epochs left the CNN
+  undertrained (val 0.80); 12 and 20 both reached val 1.00, so 12 won on cost.
+- **The averages hide two different failure shapes**, which is why the
+  per-condition table exists. The baseline sits at 0.200 — chance for five
+  classes — on skew at *every* severity including 2 degrees, because its
+  features are per-row and per-column ink profiles that shear when the page
+  rotates. The CNN is perfect on blur, JPEG and noise and degrades on lowlight
+  (0.457 at level 3) and skew (0.400 at level 3), both of which are in its
+  augmentation, so that is a data-quantity limit rather than an unseen
+  distortion.
+- **The "other layouts" gap of exactly 0.000 is not model robustness.** On
+  claim forms, invoices and repair estimates the marker band falls on blank
+  paper, because those layouts put a spacer where the identity layouts put the
+  marker. Masking them returns a byte-identical image, so the two arms are the
+  same pages. It is a valid check that the mask targets only the intended
+  layouts and nothing more; a test now asserts the band is blank there so the
+  control cannot later be misread as a result.
+- **The shortcut is real but small.** Removing the marker costs the baseline
+  9.8 points and the CNN 5.4 points on the two classes carrying it. The model
+  card says plainly that a deployment should assume the masked column, since no
+  real identity document carries this marker.
+- **One test I wrote was vacuous and was replaced.** It ended
+  `assert ... or True`, which passes unconditionally. Chasing down what it
+  should have asserted is what surfaced the blank-band fact above.
+
+---
+
+### DEFECT FOUND, NOT FIXED: the v1 generator is wall-clock dependent
+
+Found by the Session 1b integrity check doing exactly its job, on the first day
+the clock rolled past the recorded hashes.
+
+`doculens check-data` now reports a generator mismatch on
+`data/clean/doc_001..005.txt`. The cause is not Session 3a or 3b. The v1
+generator uses Faker's relative dates — `end_date="today"`, `start_date="-2y"`,
+`"-10d"` — which resolve against the **current date**. Three occurrences are
+present in the generator as of tag `v1-dip` (commit `4aab226`, 2026-11-10).
+
+Evidence: regenerating `doc_001` today yields
+`Date of Intimation: 14/03/2026` where the file on disk reads `13/03/2026`.
+Nothing else differs.
+
+What this means:
+
+- **The v1 corpus has never been reproducible across days.** Every date field
+  in every document shifts with the wall clock, and the rendered image shifts
+  with it.
+- The committed `results/results_long.csv` was computed against the text as it
+  was on the day it ran. CER may or may not move with a one-character date
+  change — in the cells sampled during Session 3a it did not, which is why this
+  went unnoticed through five sessions — but the corpus bytes do move.
+- This contradicts the README's reproducibility claim and the first line of
+  CLAUDE.md.
+- `make test` currently fails on
+  `tests/test_integrity.py::test_the_checked_in_hash_manifest_still_holds`.
+  That failure is **left in place deliberately**: it is the signal working, and
+  silencing it with `doculens hash-data` or an `xfail` would destroy the thing
+  that just proved its worth.
+
+**This needs a decision I should not take alone**, because every fix changes v1
+artefacts:
+
+1. Anchor the generator to a fixed `reference_date` in config, exactly as the
+   bundle generator already does. Correct, and makes the corpus reproducible
+   forever — but it changes v1 ground truth, so the committed CER numbers and
+   the IEEE write-up's headline figures must be recomputed.
+2. Re-record the hashes and accept that the corpus drifts daily. Cheap, and
+   abandons the reproducibility claim.
+3. Pin the clock only inside `check-data`'s generator probe. Hides the problem
+   rather than fixing it.
+
+Recommended: option 1, as its own small session, with `make all` re-run and the
+write-up's numbers updated from the new results.
 
 ### Session 3a — 2026-12-03
 

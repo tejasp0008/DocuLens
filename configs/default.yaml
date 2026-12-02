@@ -101,6 +101,32 @@ bundles:
   # the corpus later never changes a label.
   reference_date: 2026-01-01
 
+# ------------------------------------------------------------- v2: classifier
+# Document-layout classifier. Its corpus is generated separately and balanced
+# across all five layouts: `data.doc_types` above holds only the two v1
+# evaluates, and the bundles hold four, unbalanced, with no repair estimates.
+classifier:
+  model: baseline          # baseline | cnn
+  data:
+    per_class: 24
+    split: {train: 0.5, val: 0.2, test: 0.3}
+    dir: data/classify
+  baseline:
+    c: 1.0
+  cnn:
+    arch: resnet18
+    image_size: 224
+    # 12 selected on the validation split: 6 epochs left the model
+    # undertrained (val 0.80), 12 and 20 both reached val 1.00, so the cheaper
+    # one wins. Never selected on test.
+    epochs: 12
+    batch_size: 16
+    lr: 0.0003
+    device: auto           # auto | cpu | mps | cuda
+    # Share of training pages given a random degradation each epoch, drawn
+    # from the same registry the evaluation uses.
+    augment_share: 0.7
+
 # -------------------------------------------------------------------- v2: llm
 # The default provider is `mock`: deterministic, offline, no API key. The whole
 # test suite and every reproducible run uses it, so a clone with no key works.

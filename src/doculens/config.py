@@ -88,6 +88,16 @@ class Paths:
         return self.data_dir / "hashes.csv"
 
     @property
+    def models_dir(self) -> Path:
+        """Directory holding trained model artefacts."""
+        return self.outputs_dir / "models"
+
+    @property
+    def classifier_manifest(self) -> Path:
+        """CSV manifest of the generated classification corpus."""
+        return self.data_dir / "manifest_classify.csv"
+
+    @property
     def corpus_dir(self) -> Path:
         """Directory holding the authored policy and KYC clause corpus."""
         return self.data_dir / "corpus"
@@ -181,6 +191,74 @@ class DataConfig:
     text_colour: int
     font: FontConfig
     split: SplitConfig
+
+
+@dataclass(frozen=True)
+class ClassifierDataConfig:
+    """Corpus settings for the layout classifier.
+
+    Attributes:
+        per_class: Documents generated per layout. Equal by construction,
+            because neither existing corpus is balanced across the five.
+        split: Train/val/test fractions, applied within each class.
+        dir: Where the generated pages live, relative to the repository root.
+    """
+
+    per_class: int
+    split: SplitConfig
+    dir: str
+
+
+@dataclass(frozen=True)
+class BaselineClassifierConfig:
+    """Settings for the layout-statistics baseline.
+
+    Attributes:
+        c: Inverse regularisation strength for the logistic regression.
+    """
+
+    c: float
+
+
+@dataclass(frozen=True)
+class CNNClassifierConfig:
+    """Settings for the fine-tuned CNN.
+
+    Attributes:
+        arch: timm architecture name.
+        image_size: Square input side in pixels.
+        epochs: Fine-tuning epochs.
+        batch_size: Mini-batch size.
+        lr: AdamW learning rate.
+        device: ``auto``, ``cpu``, ``mps`` or ``cuda``.
+        augment_share: Fraction of training pages given a random degradation
+            each epoch, drawn from the project's own degradation registry.
+    """
+
+    arch: str
+    image_size: int
+    epochs: int
+    batch_size: int
+    lr: float
+    device: str
+    augment_share: float
+
+
+@dataclass(frozen=True)
+class ClassifierConfig:
+    """Which document classifier to use and how to train it.
+
+    Attributes:
+        model: ``baseline`` or ``cnn``.
+        data: Corpus settings.
+        baseline: Baseline settings.
+        cnn: CNN settings.
+    """
+
+    model: str
+    data: ClassifierDataConfig
+    baseline: BaselineClassifierConfig
+    cnn: CNNClassifierConfig
 
 
 @dataclass(frozen=True)
@@ -392,6 +470,7 @@ class Config:
     eval: EvalConfig
     bundles: BundlesConfig
     llm: LLMConfig
+    classifier: ClassifierConfig
     rules_path: Path
     source_path: Path = field(default_factory=lambda: Path("configs/default.yaml"))
 
@@ -723,6 +802,34 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         jitter=float(retry_raw.get("jitter", 0.3)),
     )
 
+    cls_raw = _require_mapping(raw.get("classifier") or {}, "classifier")
+    cls_data = _require_mapping(cls_raw.get("data") or {}, "classifier.data")
+    cls_split = _require_mapping(cls_data.get("split") or {}, "classifier.data.split")
+    cls_base = _require_mapping(cls_raw.get("baseline") or {}, "classifier.baseline")
+    cls_cnn = _require_mapping(cls_raw.get("cnn") or {}, "classifier.cnn")
+    classifier = ClassifierConfig(
+        model=str(cls_raw.get("model", "baseline")),
+        data=ClassifierDataConfig(
+            per_class=int(cls_data.get("per_class", 24)),
+            split=SplitConfig(
+                train=float(cls_split.get("train", 0.5)),
+                val=float(cls_split.get("val", 0.2)),
+                test=float(cls_split.get("test", 0.3)),
+            ),
+            dir=str(cls_data.get("dir", "data/classify")),
+        ),
+        baseline=BaselineClassifierConfig(c=float(cls_base.get("c", 1.0))),
+        cnn=CNNClassifierConfig(
+            arch=str(cls_cnn.get("arch", "resnet18")),
+            image_size=int(cls_cnn.get("image_size", 224)),
+            epochs=int(cls_cnn.get("epochs", 6)),
+            batch_size=int(cls_cnn.get("batch_size", 16)),
+            lr=float(cls_cnn.get("lr", 3e-4)),
+            device=str(cls_cnn.get("device", "auto")),
+            augment_share=float(cls_cnn.get("augment_share", 0.7)),
+        ),
+    )
+
     return Config(
         seed=seed,
         paths=paths,
@@ -734,6 +841,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         eval=eval_cfg,
         bundles=bundles,
         llm=llm,
+        classifier=classifier,
         rules_path=rules_path,
         source_path=source,
     )
@@ -778,6 +886,19 @@ def _validate(config: Config) -> None:
         raise ConfigError(f"data.n_docs must be >= 1, got {config.data.n_docs}")
     if config.bundles.n_bundles < 1:
         raise ConfigError(f"bundles.n_bundles must be >= 1, got {config.bundles.n_bundles}")
+    if config.classifier.model not in ("baseline", "cnn"):
+        raise ConfigError(
+            f"classifier.model must be 'baseline' or 'cnn', got {config.classifier.model!r}"
+        )
+    if config.classifier.data.per_class < 2:
+        raise ConfigError(
+            f"classifier.data.per_class must be >= 2, got {config.classifier.data.per_class}"
+        )
+    if not 0.0 <= config.classifier.cnn.augment_share <= 1.0:
+        raise ConfigError(
+            f"classifier.cnn.augment_share must be in [0, 1], got "
+            f"{config.classifier.cnn.augment_share}"
+        )
     if config.llm.provider not in ("mock", "openai_compatible", "anthropic"):
         raise ConfigError(
             f"llm.provider must be one of ['mock', 'openai_compatible', 'anthropic'], "

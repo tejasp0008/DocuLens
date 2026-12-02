@@ -86,6 +86,8 @@ every page.
 _SURVEY_STATUSES = ("Surveyed - Approved", "Surveyed - Partially Approved", "Pending Survey")
 
 _GST_RATE_PERCENT = 9.0
+_MARKER_PAD = 6
+"""Pixels of slack around the marker band, for antialiasing."""
 _DOC_ID_WIDTH = 3
 
 
@@ -848,3 +850,48 @@ def generate_corpus(
         config.paths.clean_dir,
     )
     return manifest
+
+
+def marker_band(data: DataConfig) -> tuple[int, int]:
+    """Return the vertical band the SPECIMEN marker occupies on a page.
+
+    The identity layouts render two title lines and then the marker as a
+    section line, so its position follows from the same arithmetic
+    :func:`render_document` uses: the page starts at the margin, a title
+    advances by ``line_spacing + (size_title - size_body)``, and a section
+    occupies one ``line_spacing``. Computing it rather than hunting for dark
+    pixels means the mask covers exactly the marker and nothing near it.
+
+    Args:
+        data: Data configuration supplying margin, spacing and font sizes.
+
+    Returns:
+        ``(top, bottom)`` in page pixels, inclusive of a small pad.
+    """
+    title_advance = data.line_spacing + (data.font.size_title - data.font.size_body)
+    top = data.margin + 2 * title_advance
+    return max(0, top - _MARKER_PAD), top + data.font.size_body + _MARKER_PAD
+
+
+def mask_marker(image: np.ndarray, data: DataConfig) -> np.ndarray:
+    """Return a copy of ``image`` with the SPECIMEN marker painted out.
+
+    Used by the classifier's marker ablation. The marker appears on exactly
+    the two identity layouts and on no others, which makes it a shortcut
+    feature a classifier can learn instead of learning anything about identity
+    documents. Masking it and re-measuring is how that is quantified rather
+    than assumed.
+
+    Args:
+        image: The page. Not mutated.
+        data: Data configuration, for the band geometry.
+
+    Returns:
+        A copy with the marker band filled with the page background.
+    """
+    top, bottom = marker_band(data)
+    masked = image.copy()
+    bottom = min(bottom, masked.shape[0])
+    if top < bottom:
+        masked[top:bottom, :] = data.canvas.background
+    return masked
