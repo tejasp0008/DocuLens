@@ -289,7 +289,11 @@ than a cautious one. Probed on 2026-12-02 against `openai/gpt-oss-20b` on Groq:
 So `json_schema` is not unsupported by the model; the client's schema emission
 is incompatible with it. Until the client post-processes the schema, setting
 `json_schema` would ship a config that fails on first use, so `json_object` is
-the default. It costs about 14% more tokens on this prompt.
+the default.
+
+On this one prompt `json_object` used more tokens than `json_schema` —
+roughly 10 to 15 percent, n=1, to be re-measured in Session 4. That is a single call per mode on a single prompt, so treat it as a
+direction worth checking, not a measured saving.
 
 ### Untrusted text
 

@@ -127,8 +127,9 @@ llm:
   #   json_object  -> 200, reply validated, 370 tokens.
   # So json_object is the shipped default: it is what works with this client as
   # it stands. json_schema becomes usable once the client post-processes the
-  # schema (it then returned 200 and validated in 325 tokens, i.e. slightly
-  # cheaper) -- see the Session 4 item in PLAN.md.
+  # schema (it then returned 200 and validated in 325 tokens against 370, which
+  # is roughly 10 to 15 percent fewer -- but that is one call per mode on one
+  # prompt, n=1, to be re-measured in Session 4). See PLAN.md.
   structured_mode: json_object
   base_url: null
   # The NAME of the environment variable, never the key itself.
