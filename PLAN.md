@@ -53,6 +53,8 @@ notes*, commit, stop.
 - [ ] Heavy dependencies live in the `ml` extra; the core install is unaffected and tests skip cleanly when it is absent
 - [ ] Per-type pipeline routing driven by config, not by a code branch
 - [ ] `OCREngine` widened with `read_detailed(img) -> OCRResult` carrying the text, the mean confidence, and per-word boxes with per-word confidence; `read(img) -> str` kept as a thin wrapper over it so every v1 caller and test is unchanged
+- [ ] **Report classifier results as "synthetic, templated layouts", never as document classification accuracy.** Every page comes from one of five fixed templates with the same font, margins and field order, so the task is closer to template matching than to reading real documents. A number quoted without that qualifier will be read as a claim about scanned paper, which it is not evidence for.
+- [ ] **State in the model card that the identity layouts carry a marker line that could act as a shortcut feature.** `SPECIMEN_MARK` appears on exactly `pan_card` and `driving_licence` and on no other layout, so a classifier can separate those two classes from that one line alone and never learn anything about identity documents. Measure it rather than assume: report accuracy with the marker line present and with it masked or removed, and if the gap is large, say so in the card instead of quoting the higher number.
 
 ## Session 4 — Field extraction
 
@@ -94,6 +96,11 @@ notes*, commit, stop.
 - [ ] Long-format results and a generated report, through the same reporting path as v1
 - [ ] Ablations: no-RAG, no-DIP, no-classifier, so each subsystem's contribution is attributable
 - [ ] v1 numbers re-reproduced unchanged in the same run
+- [ ] **Report the safety-relevant rates together in one table, each with a Wilson 95% confidence interval.** At a few hundred test bundles the sampling error is wide enough that a point estimate alone invites over-reading; Wilson rather than the normal approximation because the interesting rates sit near zero, where the normal interval misbehaves and can run below it. The table carries, at minimum:
+  - **false-ACCEPT rate** — share of bundles the system ACCEPTs that should not have been accepted. The number that matters most: these are the claims paid wrongly, and the four ESCALATE rules in CLAUDE.md exist to keep it at zero.
+  - **ACCEPT recall** — share of truly ACCEPT bundles the system ACCEPTs. Without it, a system that escalates everything looks perfect.
+  - **unnecessary-escalation rate on truly ACCEPT bundles** — the operational cost of that caution, i.e. the human review load created by bundles that needed none.
+- [ ] **Put two baselines in the same table, not in prose.** (a) **always-ESCALATE**, which has a false-ACCEPT rate of zero by construction and an ACCEPT recall of zero — it fixes the floor and shows that a zero false-ACCEPT rate is worthless on its own; (b) **the rule engine on ground-truth fields**, which is the ceiling the perception stack is working towards. Any real configuration must be read between those two, and the gap to (b) is the cost of OCR and extraction error.
 - [ ] **The rule engine must be evaluated on extracted fields, not ground-truth fields.** Session 1b checks the engine against bundles built from exact field values, which measures the rules and nothing else. End-to-end accuracy is a different number: it includes OCR and extraction error, so a name that extracts as `DlYA SARAF` fires KYC-004 and a misread amount can flip POL-017. Report both, and treat the gap between them as the cost of the perception stack rather than folding it into the rules' score.
 
 ## Session 9 — Packaging and demo
@@ -131,6 +138,24 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Forward notes added 2026-12-02 (before Session 2)
+
+- **Session 3 reporting qualifiers.** Classifier results are to be reported as
+  "synthetic, templated layouts", and the model card must disclose that
+  `SPECIMEN_MARK` appears on exactly the two identity layouts and nowhere else,
+  so it can act as a shortcut feature. This is a direct consequence of the
+  marker added in Session 1b: the mark was needed so an identity page is never
+  mistaken for a real document, and the same property makes two of the five
+  classes separable from one line. Both effects are real; the card states both.
+  The check asks for the gap to be *measured* with the marker masked, not
+  estimated.
+- **Session 8 metric set.** The safety-relevant rates go in one table with
+  Wilson 95% intervals: false-ACCEPT rate, ACCEPT recall, and
+  unnecessary-escalation rate on truly ACCEPT bundles, alongside two baselines
+  -- always-ESCALATE and the rule engine on ground-truth fields. The pairing is
+  the point: always-ESCALATE scores a perfect false-ACCEPT rate while being
+  useless, so neither number may be quoted alone.
 
 ### Session 1b — 2026-12-02
 
