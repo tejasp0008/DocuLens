@@ -101,6 +101,101 @@ bundles:
   # the corpus later never changes a label.
   reference_date: 2026-01-01
 
+# -------------------------------------------------------------------- v2: llm
+# The default provider is `mock`: deterministic, offline, no API key. The whole
+# test suite and every reproducible run uses it, so a clone with no key works.
+#
+# Limits below are the Groq free plan's published ceilings. They are enforced
+# inside the client, not merely documented: the daily counters persist to
+# `limits.state_path`, so a script relaunched in a loop cannot reset its own
+# budget. Exceeding a daily ceiling raises rather than warning.
+llm:
+  provider: mock
+  model: mock-1
+  temperature: 0.0
+  max_tokens: 512
+  timeout_s: 60
+  # json_schema (provider validates) | json_object (JSON guaranteed, shape not)
+  # | prompt (nothing guaranteed). Output is validated locally either way; this
+  # only reduces how often the corrective retry is needed.
+  structured_mode: json_object
+  base_url: null
+  # The NAME of the environment variable, never the key itself.
+  api_key_env: null
+  require_key: true
+  cache:
+    # On by default: a free tier is a fixed number of requests per day, and
+    # re-running an evaluation should not spend it twice.
+    enabled: true
+    dir: outputs/llm_cache
+  limits:
+    requests_per_minute: 30
+    tokens_per_minute: 8000
+    requests_per_day: 1000
+    tokens_per_day: 200000
+    state_path: outputs/llm_budget.json
+  retry:
+    max_attempts: 5
+    base_delay_s: 0.5
+    max_delay_s: 30.0
+    jitter: 0.3
+
+# Groq free tier. Get a key at https://console.groq.com/keys, then either
+# export GROQ_API_KEY=... or put it in .env at the repository root (see
+# .env.example). Verify with: doculens llm-check
+#
+# Model availability differs per account and Groq retires names; list yours
+# with `curl -H "Authorization: Bearer $GROQ_API_KEY" \
+#   https://api.groq.com/openai/v1/models` before setting this.
+#
+# Note on reasoning models (the gpt-oss family): they spend completion tokens
+# on reasoning before emitting any text, so a small max_tokens returns an empty
+# string with finish_reason='length' rather than an error. Keep max_tokens
+# generous; `llm-check` reports an empty reply as a failure for this reason.
+#
+# llm:
+#   provider: openai_compatible
+#   model: openai/gpt-oss-20b
+#   base_url: https://api.groq.com/openai/v1
+#   api_key_env: GROQ_API_KEY
+#   require_key: true
+#   structured_mode: json_object
+#   temperature: 0.0
+#   max_tokens: 512
+#   timeout_s: 60
+#   cache: {enabled: true, dir: outputs/llm_cache}
+#   limits:
+#     requests_per_minute: 30
+#     tokens_per_minute: 8000
+#     requests_per_day: 1000
+#     tokens_per_day: 200000
+#     state_path: outputs/llm_budget.json
+#   retry: {max_attempts: 5, base_delay_s: 0.5, max_delay_s: 30.0, jitter: 0.3}
+
+# Local Ollama. Run `ollama serve` and `ollama pull llama3.1:8b` first. No key
+# is needed, so require_key is false; the client sends a placeholder header
+# because Ollama rejects a malformed one. Local models are not rate-limited by
+# a vendor, so the per-minute and per-day ceilings are switched off with 0.
+#
+# llm:
+#   provider: openai_compatible
+#   model: llama3.1:8b
+#   base_url: http://localhost:11434/v1
+#   api_key_env: null
+#   require_key: false
+#   structured_mode: json_object
+#   temperature: 0.0
+#   max_tokens: 512
+#   timeout_s: 120
+#   cache: {enabled: true, dir: outputs/llm_cache}
+#   limits:
+#     requests_per_minute: 0
+#     tokens_per_minute: 0
+#     requests_per_day: 0
+#     tokens_per_day: 0
+#     state_path: outputs/llm_budget.json
+#   retry: {max_attempts: 3, base_delay_s: 0.5, max_delay_s: 10.0, jitter: 0.3}
+
 # ------------------------------------------------------------------ v2: rules
 rules:
   path: configs/rules.yaml

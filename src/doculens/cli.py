@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -19,13 +20,18 @@ from doculens.data.bundles import claim_number_history, generate_bundles, load_b
 from doculens.data.corpus import CorpusError, build_degraded_corpus, select_evaluation_items
 from doculens.data.generator import generate_corpus
 from doculens.data.integrity import IntegrityError, verify, write_hash_manifest
+from doculens.env import load_dotenv
 from doculens.eval.ablation import run_ablation
 from doculens.eval.failures import generate_failure_assets
 from doculens.eval.report import build_report
 from doculens.eval.runner import default_jobs, run_and_save, summarise_overall
+from doculens.llm.base import LLMError, system, user
+from doculens.llm.prompts import PromptError, render_prompt
+from doculens.llm.registry import build_client
 from doculens.logging_setup import configure_logging
 from doculens.ocr.base import OCRError
 from doculens.ocr.tesseract_engine import TesseractEngine, ensure_tesseract
+from doculens.privacy import preview
 from doculens.rag.corpus import CorpusError as ClauseCorpusError
 from doculens.rag.corpus import write_manifest
 from doculens.rules.engine import RuleConfigError, RuleEngine
@@ -100,6 +106,16 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
 
     subparsers.add_parser("hash-data", help="record SHA-256 hashes of all generated data")
+
+    llm_check = subparsers.add_parser(
+        "llm-check", help="send one tiny request through the configured LLM provider"
+    )
+    llm_check.add_argument("--provider", default=None, help="override llm.provider for this check")
+    llm_check.add_argument(
+        "--bypass-cache",
+        action="store_true",
+        help="force a real request even if this exact call is cached",
+    )
 
     check = subparsers.add_parser(
         "check-data", help="verify generated data against its recorded hashes"
@@ -520,6 +536,57 @@ def command_check_data(config: Config, args: argparse.Namespace) -> int:
     return EXIT_USAGE if failed else EXIT_OK
 
 
+def command_llm_check(config: Config, args: argparse.Namespace) -> int:
+    """Send one tiny request through the configured provider and report it.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    client = build_client(config, provider=args.provider)
+    prompt = render_prompt("llm_check", 1)
+    started = time.perf_counter()
+    response = client.complete(
+        [system("You are a health check. Answer in one word."), user(prompt)],
+        # The configured ceiling, not a hardcoded small one: the check should
+        # exercise the settings a real call will use. A reasoning model spends
+        # tokens before emitting content, so a tight ceiling returns an empty
+        # string that looks like success -- see the warning below.
+        max_tokens=config.llm.max_tokens,
+        bypass_cache=args.bypass_cache,
+    )
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+
+    print(f"\nprovider:   {response.provider}")
+    print(f"model:      {response.model}")
+    print(f"reply:      {preview(response.text, 80)!r}")
+    print(f"latency:    {response.latency_ms:.0f} ms (wall {elapsed_ms:.0f} ms)")
+    print(
+        f"tokens:     {response.usage.prompt_tokens} prompt + "
+        f"{response.usage.completion_tokens} completion = {response.usage.total_tokens}"
+    )
+    print(f"cached:     {response.cached}")
+    print(f"attempts:   {response.attempts}")
+    print(f"finish:     {response.finish_reason or 'not reported'}")
+    status = client.budget_status()
+    print(f"budget:     {status.describe()} (UTC day {status.date})")
+    if not response.text.strip():
+        # The call succeeded but produced nothing. Reporting this as healthy
+        # would hide a real misconfiguration: a reasoning model with too small
+        # a token ceiling returns an empty string, not an error.
+        print(
+            "\nwarning: the provider answered but returned no text. "
+            f"finish_reason={response.finish_reason!r}. If this is a reasoning model, "
+            "raise llm.max_tokens; otherwise check the model name.",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -531,6 +598,7 @@ _COMMANDS = {
     "build-corpus-manifest": command_build_corpus_manifest,
     "hash-data": command_hash_data,
     "check-data": command_check_data,
+    "llm-check": command_llm_check,
 }
 
 
@@ -546,6 +614,8 @@ def main(argv: list[str] | None = None) -> int:
     """
     args = build_parser().parse_args(argv)
     configure_logging(verbose=args.verbose)
+    # Before any client reads an API key. Values already exported win.
+    load_dotenv()
     try:
         config = load_config(args.config)
         if args.command in _OCR_COMMANDS:
@@ -557,6 +627,8 @@ def main(argv: list[str] | None = None) -> int:
         ClauseCorpusError,
         RuleConfigError,
         IntegrityError,
+        LLMError,
+        PromptError,
         OCRError,
         FileNotFoundError,
         ValueError,

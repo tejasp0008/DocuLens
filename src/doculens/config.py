@@ -177,6 +177,61 @@ class DataConfig:
 
 
 @dataclass(frozen=True)
+class LLMConfig:
+    """Settings for the LLM layer.
+
+    Defaults are the Groq free plan's published limits, because that is the
+    tier this project is built to stay inside. The provider default is ``mock``
+    so that a clone with no API key runs the whole suite offline.
+
+    Attributes:
+        provider: ``mock``, ``openai_compatible`` or ``anthropic``.
+        model: Model identifier passed to the provider.
+        base_url: Endpoint root for ``openai_compatible``.
+        api_key_env: Name of the environment variable holding the key. The
+            name, not the key: no secret belongs in config.
+        require_key: Whether a missing key is a startup error. False for a
+            local Ollama, which needs no real key.
+        temperature: Default sampling temperature.
+        max_tokens: Default completion limit.
+        timeout_s: Per-request timeout.
+        structured_mode: ``json_schema``, ``json_object`` or ``prompt``.
+        cache_enabled: Whether to read and write the on-disk response cache.
+        cache_dir: Where cache entries live, relative to the repository root.
+        budget_path: JSON file holding the day's running totals.
+        requests_per_minute: Sliding-window request limit; 0 disables.
+        tokens_per_minute: Sliding-window token limit; 0 disables.
+        requests_per_day: Daily request ceiling; 0 disables.
+        tokens_per_day: Daily token ceiling; 0 disables.
+        max_attempts: Total attempts per call, including the first.
+        base_delay_s: Backoff delay before the second attempt.
+        max_delay_s: Ceiling on any single backoff delay.
+        jitter: Fraction of each delay to randomise.
+    """
+
+    provider: str
+    model: str
+    base_url: str | None
+    api_key_env: str | None
+    require_key: bool
+    temperature: float
+    max_tokens: int
+    timeout_s: float
+    structured_mode: str
+    cache_enabled: bool
+    cache_dir: str
+    budget_path: str
+    requests_per_minute: int
+    tokens_per_minute: int
+    requests_per_day: int
+    tokens_per_day: int
+    max_attempts: int
+    base_delay_s: float
+    max_delay_s: float
+    jitter: float
+
+
+@dataclass(frozen=True)
 class BundlesConfig:
     """Settings for labelled claim-bundle generation.
 
@@ -315,6 +370,7 @@ class Config:
     segmentation: SegmentationConfig
     eval: EvalConfig
     bundles: BundlesConfig
+    llm: LLMConfig
     rules_path: Path
     source_path: Path = field(default_factory=lambda: Path("configs/default.yaml"))
 
@@ -612,6 +668,35 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
     rules_raw = _require_mapping(raw.get("rules") or {}, "rules")
     rules_path = _resolve(root, str(rules_raw.get("path", "configs/rules.yaml")))
 
+    llm_raw = _require_mapping(raw.get("llm") or {}, "llm")
+    cache_raw = _require_mapping(llm_raw.get("cache") or {}, "llm.cache")
+    limits_raw = _require_mapping(llm_raw.get("limits") or {}, "llm.limits")
+    retry_raw = _require_mapping(llm_raw.get("retry") or {}, "llm.retry")
+    base_url = llm_raw.get("base_url")
+    api_key_env = llm_raw.get("api_key_env")
+    llm = LLMConfig(
+        provider=str(llm_raw.get("provider", "mock")),
+        model=str(llm_raw.get("model", "mock-1")),
+        base_url=str(base_url) if base_url else None,
+        api_key_env=str(api_key_env) if api_key_env else None,
+        require_key=bool(llm_raw.get("require_key", True)),
+        temperature=float(llm_raw.get("temperature", 0.0)),
+        max_tokens=int(llm_raw.get("max_tokens", 512)),
+        timeout_s=float(llm_raw.get("timeout_s", 60.0)),
+        structured_mode=str(llm_raw.get("structured_mode", "json_object")),
+        cache_enabled=bool(cache_raw.get("enabled", True)),
+        cache_dir=str(cache_raw.get("dir", "outputs/llm_cache")),
+        budget_path=str(limits_raw.get("state_path", "outputs/llm_budget.json")),
+        requests_per_minute=int(limits_raw.get("requests_per_minute", 30)),
+        tokens_per_minute=int(limits_raw.get("tokens_per_minute", 8000)),
+        requests_per_day=int(limits_raw.get("requests_per_day", 1000)),
+        tokens_per_day=int(limits_raw.get("tokens_per_day", 200000)),
+        max_attempts=int(retry_raw.get("max_attempts", 5)),
+        base_delay_s=float(retry_raw.get("base_delay_s", 0.5)),
+        max_delay_s=float(retry_raw.get("max_delay_s", 30.0)),
+        jitter=float(retry_raw.get("jitter", 0.3)),
+    )
+
     return Config(
         seed=seed,
         paths=paths,
@@ -622,6 +707,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         segmentation=segmentation,
         eval=eval_cfg,
         bundles=bundles,
+        llm=llm,
         rules_path=rules_path,
         source_path=source,
     )
@@ -666,6 +752,22 @@ def _validate(config: Config) -> None:
         raise ConfigError(f"data.n_docs must be >= 1, got {config.data.n_docs}")
     if config.bundles.n_bundles < 1:
         raise ConfigError(f"bundles.n_bundles must be >= 1, got {config.bundles.n_bundles}")
+    if config.llm.provider not in ("mock", "openai_compatible", "anthropic"):
+        raise ConfigError(
+            f"llm.provider must be one of ['mock', 'openai_compatible', 'anthropic'], "
+            f"got {config.llm.provider!r}"
+        )
+    if config.llm.structured_mode not in ("json_schema", "json_object", "prompt"):
+        raise ConfigError(
+            f"llm.structured_mode must be one of ['json_schema', 'json_object', 'prompt'], "
+            f"got {config.llm.structured_mode!r}"
+        )
+    if config.llm.provider == "openai_compatible" and not config.llm.base_url:
+        raise ConfigError("llm.base_url is required when llm.provider is 'openai_compatible'")
+    if config.llm.max_attempts < 1:
+        raise ConfigError(f"llm.retry.max_attempts must be >= 1, got {config.llm.max_attempts}")
+    if not 0.0 <= config.llm.jitter <= 1.0:
+        raise ConfigError(f"llm.retry.jitter must be in [0, 1], got {config.llm.jitter}")
     if not 0.0 <= config.bundles.degraded_share <= 1.0:
         raise ConfigError(
             f"bundles.degraded_share must be in [0, 1], got {config.bundles.degraded_share}"

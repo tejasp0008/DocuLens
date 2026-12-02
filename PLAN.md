@@ -40,11 +40,14 @@ notes*, commit, stop.
 
 ## Session 2 — LLM layer
 
-- [ ] `LLMClient` Protocol with a config-selected implementation; `MockLLM` is the default in tests
-- [ ] Pydantic models for request and response; structured output validated, with a bounded retry on schema failure
-- [ ] API keys read only from environment variables; `.env` gitignored; the suite passes with no key and no network
-- [ ] Model id, token counts and latency recorded on every call and carried into results rows
-- [ ] Prompt templates versioned in the repo, not inlined in call sites
+- [x] `LLMClient` Protocol with a config-selected implementation; `MockLLM` is the default in tests *and* the shipped default provider
+- [x] Pydantic models for request and response; structured output validated, with exactly one corrective retry then `LLMValidationError`
+- [x] API keys read only from environment variables (`.env` loaded at startup, shell wins); `.env` gitignored; the suite passes with no key and no network
+- [x] Model id, token counts, latency, cache status and attempts recorded on every call and aggregated per run
+- [x] Prompt templates versioned in `prompts/` as `<name>.v<n>.md`, loaded with an explicit version
+- [x] Free-tier protection in the client: rolling-window RPM/TPM limiter, persisted daily budget with a hard stop, backoff with jitter honouring `Retry-After`, on-disk cache where a hit costs no budget
+- [x] Prompt-injection helper fencing untrusted text, with tests including a forged-delimiter case
+- [x] `doculens llm-check`, verified live against Groq
 
 ## Session 3 — Learned vision
 
@@ -138,6 +141,74 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 2 — 2026-12-02
+
+**Delivered.** `src/doculens/llm/` with three providers behind one Protocol,
+free-tier protection, an injection helper, `llm-check`, `.env` loading and PII
+masking. 111 new tests, 342 total, all offline.
+
+- **Stdlib HTTP, no provider SDK.** Both providers need only "POST JSON, read
+  JSON", so the transport is `urllib`. Taking `openai` or `httpx` into the core
+  install for that would break the rule that heavy dependencies live in extras,
+  for a project whose default provider is a mock. The `Transport` Protocol is
+  the seam every test injects; 429 and malformed-response paths are not
+  reproducible against a real provider on demand.
+- **Minimal `.env` parser rather than `python-dotenv`.** Chosen over the extra
+  because `llm-check` is the first thing run after setting a key, and making
+  that depend on an optional extra is a worse trade than forty lines of
+  parsing. The supported subset is exactly what `.env.example` documents. The
+  shell always wins over the file, and a blank assignment sets nothing, so the
+  committed example cannot mask a real key.
+- **`mock` is the shipped default provider, not just a test double.** The rule
+  that the suite runs with no key is only true if the configured default never
+  calls out.
+- **A cache hit costs no budget.** The order is cache, then budget, then
+  limiter. Charging a repeat call against the day's quota would make re-running
+  an evaluation as expensive as running it, which is what the cache exists to
+  prevent. A test pins this by exhausting a 1-request budget and then serving a
+  cached call successfully.
+- **ESCALATE-style asymmetry in the limits.** The per-minute limiter *waits*
+  (an early request should be delayed, not failed); the daily budget *raises*
+  (sleeping until midnight is not a library's decision, and continuing past a
+  ceiling with a warning defeats having one).
+- **Rolling window, not a per-minute counter.** A fixed counter lets a caller
+  spend the quota at the end of one minute and again at the start of the next —
+  a 2x burst, which is the thing being rate-limited. Pinned by a test.
+- **Three real bugs were found by running it, not by reading it.**
+  1. `urllib` sends `Python-urllib/3.12`, which Groq's edge rejects with a 403
+     (Cloudflare 1010) before reaching the API. Every user of this transport
+     would have hit it. Fixed with a generic `User-Agent: doculens/0.1`.
+  2. The secret masker matched `sk-...` but Groq issues `gsk_...` with an
+     underscore, so a real Groq key would have been written to logs unmasked.
+     Pattern widened and pinned by tests.
+  3. `MockLLM` ignored Pydantic field constraints, so a field declared
+     `ge=0, le=1` got `83.3` and every caller's structured path failed against
+     the mock for reasons unrelated to the caller. The mock now clamps into
+     declared bounds.
+- **Reasoning models return empty text, not an error.** Groq's `gpt-oss`
+  family spends completion tokens reasoning before emitting content, so a small
+  `max_tokens` yields `""` with `finish_reason='length'`. `llm-check` now uses
+  the configured ceiling, prints `finish_reason`, and **exits non-zero on an
+  empty reply** — a health check that went green on no output would be worse
+  than no check. Documented in the config comments and the README.
+- **Model availability is account-specific.** `llama-3.1-8b-instant` does not
+  exist on this account; the config example and README now use
+  `openai/gpt-oss-20b` and tell the reader to list `/v1/models` first.
+- **Cost is `None`, never `0.0`, when no price is configured.** Zero reads as
+  "free", which is a different claim from "unknown".
+- **Fencing is explicitly not the guarantee.** `safety.py` reduces the chance a
+  model follows injected text. The guarantee is architectural: tool use is
+  driven by code, the decision comes from the rule engine, and output is
+  schema-validated before anything acts on it. Said plainly in the module
+  docstring and the README so a later session does not over-trust it.
+- **Live verification.** One `llm-check` against Groq succeeded:
+  `openai/gpt-oss-20b`, reply `ready`, 526 ms, 160 tokens, `finish=stop`, and
+  the repeat call was a free cache hit with the budget unchanged.
+- **Not done, deliberately:** no cost table (no per-model prices configured, and
+  guessing them would violate "never report a number that was not computed"),
+  and no run-level usage ledger written to `results/` — that belongs with the
+  Session 8 reporting path rather than inventing a second one now.
 
 ### Forward notes added 2026-12-02 (before Session 2)
 

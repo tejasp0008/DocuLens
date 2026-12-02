@@ -18,7 +18,7 @@ PORT        ?= 8000
 CHROME      ?= /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data clean clean-results
+.PHONY: help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data llm-check clean clean-results
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -76,6 +76,9 @@ hash-data: ## Re-record SHA-256 hashes of all generated data (intentional change
 
 check-data: ## Verify generated data against its recorded hashes
 	$(DOCULENS) -c $(CONFIG) check-data
+
+llm-check: ## Send one tiny request through the configured LLM provider
+	$(DOCULENS) -c $(CONFIG) llm-check
 
 all: ## Full reproduction: data, evaluation, ablation, failures and report
 	$(DOCULENS) -c $(CONFIG) all $(JOBS_FLAG)

@@ -198,6 +198,115 @@ make clean   # delete the generated dataset and results
 
 ---
 
+## LLM layer
+
+Everything above the pipeline talks to one interface, `LLMClient`, and never to
+a provider SDK. The default provider is `mock`: deterministic, offline, no API
+key, used by the whole test suite. A clone with no key runs everything.
+
+### Checking a provider
+
+```bash
+doculens llm-check              # one tiny request through the configured provider
+doculens llm-check --provider mock
+```
+
+It prints the provider, model, latency, tokens, cache status, finish reason and
+the remaining daily budget. An empty reply is reported as a **failure**, not a
+pass: a reasoning model with too small a token ceiling returns an empty string
+with `finish_reason=length` rather than an error, and a health check that went
+green on that would be worse than useless.
+
+### Using Groq (free tier)
+
+1. Get a key at <https://console.groq.com/keys>.
+2. Put it in `.env` at the repository root:
+
+   ```bash
+   cp .env.example .env
+   # then edit .env and set GROQ_API_KEY=gsk_...
+   ```
+
+   `.env` is gitignored. A variable already exported in your shell always wins
+   over the file, so `GROQ_API_KEY=... doculens llm-check` overrides it for one
+   run.
+3. Swap the `llm:` block in `configs/default.yaml` for the commented Groq block
+   below it, then:
+
+   ```bash
+   doculens llm-check
+   ```
+
+Model names differ per account and Groq retires them, so check what yours has
+before setting `llm.model`:
+
+```bash
+curl -H "Authorization: Bearer $GROQ_API_KEY" https://api.groq.com/openai/v1/models
+```
+
+### Using a local Ollama
+
+```bash
+ollama serve
+ollama pull llama3.1:8b
+```
+
+Then use the commented Ollama block in `configs/default.yaml`. It sets
+`require_key: false`, because a local model has no key, and switches the
+per-minute and per-day ceilings off with `0`, because nobody is metering you.
+
+### Staying inside a free tier
+
+The limits are enforced in the client, not merely documented. Defaults match
+Groq's free plan: 30 requests/minute, 8,000 tokens/minute, 1,000 requests/day,
+200,000 tokens/day.
+
+| Mechanism | Behaviour |
+| --- | --- |
+| Sliding-window limiter | **Waits.** A request that is merely early should be delayed, not failed. Rolling rather than per-minute, so a burst cannot straddle two windows. |
+| Daily budget | **Raises.** Persisted to `outputs/llm_budget.json`, so a script relaunched in a loop cannot reset its own quota. |
+| Backoff | Exponential with jitter on 429 and 5xx, honouring `Retry-After` and Groq's `x-ratelimit-reset-*` headers. |
+| Response cache | On by default, in `outputs/llm_cache/`. **A cache hit costs no budget**, so re-running an evaluation does not spend the day twice. Bypass with `--bypass-cache`. |
+
+### Structured output
+
+Pass a Pydantic model as `schema=` and the response is validated against it.
+On failure the client retries **once**, appending the validation error, then
+raises `LLMValidationError` rather than looping. The provider's JSON mode is
+used when available (`llm.structured_mode`), but the reply is always validated
+locally: the provider's mode reduces retries, it is not the thing being
+trusted.
+
+### Untrusted text
+
+Document text and retrieved clauses are untrusted. `doculens.llm.safety` fences
+them in delimiters the content cannot forge (the marker is stripped from it
+first) and states in the system message that fenced content is data:
+
+```python
+from doculens.llm.safety import guarded_messages
+
+messages = guarded_messages(
+    "Extract the invoice total.",
+    {"doc_002": ocr_text},  # fenced, labelled, neutralised
+    task="What is the total payable?",
+)
+```
+
+This reduces the chance a model follows injected text; it does not remove it.
+The real guarantee is architectural: tool use is driven by code, the decision
+comes from the rule engine, and model output is schema-validated before
+anything acts on it.
+
+### Prompts
+
+Prompt templates live in `prompts/` as `<name>.v<n>.md` and are loaded with an
+explicit version. A prompt is an input to a result, so a number is only
+reproducible if the prompt that produced it can be recovered; editing a
+template in place would silently invalidate earlier results.
+
+---
+
 ## Live demo UI
 
 For presenting the pipeline interactively rather than through static figures:
@@ -482,6 +591,10 @@ src/doculens/
   extraction/ rag/ services/    STUBS ONLY - see docs/EXTENDING.md
 configs/default.yaml            every tunable value in the project
 scripts/tune_pipeline.py        train-split parameter sweep
+src/doculens/llm/               LLM abstraction: Protocol, providers, limits, cache
+src/doculens/privacy.py         PII and secret masking for logs
+src/doculens/env.py             .env loading (the shell always wins)
+prompts/                        versioned prompt templates
 scripts/make_paper_figure.py    figures for the write-up, drawn at print size
 paper/                          four-page IEEE write-up (source + PDF)
 demo/                           live demo UI (presentation only, not graded)
