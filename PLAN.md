@@ -49,6 +49,49 @@ notes*, commit, stop.
 - [x] Prompt-injection helper fencing untrusted text, with tests including a forged-delimiter case
 - [x] `doculens llm-check`, verified live against Groq
 
+### Session 2 follow-ups
+
+Confirmed on 2026-12-02 (read-only checks, no code changed):
+
+- [x] **Budget JSON and cache are gitignored.** `git check-ignore` confirms both
+  `outputs/llm_budget.json` and `outputs/llm_cache/**` are ignored by the
+  existing `outputs/*` rule. Neither has ever been staged.
+- [x] **The API key is not in cache files today.** The stored payload is
+  `{text, provider, model, prompt_tokens, completion_tokens, finish_reason,
+  version}` — request headers are never persisted, and the key appears only in
+  the `authorization` header, which is not part of the cache entry or the cache
+  key. Checked against the 4 entries currently on disk: 0 contain the key.
+- [x] **429 backoff and validation retry-then-fail are covered**, in
+  `tests/test_llm_client.py`:
+  - 429/5xx: `test_a_429_is_retried_and_then_succeeds`,
+    `test_retries_are_exhausted_and_then_raise`,
+    `test_retry_after_is_honoured_over_the_backoff_curve`,
+    `test_groq_style_reset_headers_are_understood`,
+    `test_backoff_grows_exponentially_without_a_server_hint`,
+    `test_a_client_error_is_not_retried` (401 is *not* retried).
+  - Validation: `test_invalid_structured_output_is_retried_once_then_succeeds`,
+    `test_invalid_structured_output_twice_raises` (asserts exactly two provider
+    requests, so the retry cannot become a loop),
+    `test_schema_violating_but_valid_json_also_retries` (syntactically valid
+    JSON that breaks a field constraint).
+
+Still open:
+
+- [ ] **A regression test that no cache file ever contains the API key.** The
+  property holds today by construction, but nothing enforces it: a later change
+  that persisted request headers for debugging would break it silently. The
+  test should write a cache entry through a client configured with a known
+  sentinel key and assert the sentinel appears in no file under the cache
+  directory, and in no cache key.
+- [ ] **Confirm which structured-output mode `openai/gpt-oss-20b` actually
+  supports.** The shipped example config sets `structured_mode: json_object`,
+  which is the conservative choice and is what the live check ran under.
+  Whether Groq accepts `response_format: {type: json_schema}` for that model is
+  **unverified** — it was not exercised, and the local fallback means a wrong
+  guess degrades silently into extra retries rather than failing loudly. Check
+  the provider docs, try `json_schema` once against the real endpoint, and
+  record the answer here before Session 4 relies on structured extraction.
+
 ## Session 3 — Learned vision
 
 - [ ] Document classifier behind a Protocol, chosen by config; trained on train, selected on val, reported on test only
@@ -66,6 +109,13 @@ notes*, commit, stop.
 - [ ] Field-level exact-match accuracy as a sibling of `metrics.score`, written long-format
 - [ ] Scored against the generator's `<doc_id>.json` supervision, with a per-field breakdown
 - [ ] Missing and low-confidence fields represented explicitly, never silently dropped, using the per-word confidence `read_detailed` provides from Session 3 — Session 7 depends on this
+- [ ] **Before building the LLM extractor, find the reasoning-effort setting for the chosen model and set it low in config.** Session 2 established that `gpt-oss` models spend completion tokens reasoning before emitting content, which is why `llm-check` returned an empty string at `max_tokens=16` and 68 completion tokens for the single word `ready`. An extraction prompt will be far longer. Check the provider docs for the parameter (Groq exposes `reasoning_effort` on these models), plumb it through `llm.*`, and set it low: at 8,000 tokens per minute, reasoning overhead is the binding constraint on how many documents an evaluation can process.
+- [ ] **Measure tokens per call on a real extraction prompt and record the number in PLAN.md**, not an estimate. The per-minute token ceiling, not the request ceiling, is what will limit throughput, and that cannot be planned against until the real figure is known.
+- [ ] **Add a `ScriptedLLM` returning fixture responses per scenario**, alongside `MockLLM`: at minimum a correct extraction, a hallucinated extraction (plausible values that are not on the page), and an injection-compliant reply (the model does what the fenced document told it to). `MockLLM`'s hash-based output exercises plumbing and nothing else; it cannot produce a *wrong answer of a specific kind*, which is exactly what the safety paths need to be tested against. Shared with Sessions 7 and 8.
+- [ ] **Never report a quality metric from `MockLLM`.** Its outputs are derived from a hash of the conversation and carry no information about whether a real model would answer correctly. Any accuracy, precision or failure-rate number computed against it would be a number about the mock.
+- [ ] **LLM extraction quality comes only from the real-LLM sample of 30 bundles**, labelled with the model name and the sample size wherever it is quoted. Thirty bundles is a sample, not the test set; a figure from it is an estimate with a wide interval and must never be presented as the system's accuracy.
+- [ ] **Full-test-set runs use the rules extractor plus the rule engine**, which are deterministic, free and reproducible. The real-LLM sample is a separate, smaller, clearly-labelled measurement run beside it, not a replacement for it.
+- [ ] **Compare `gpt-oss-20b` against `gpt-oss-120b` on 10 extractions for schema-validation failure rate**, and record both numbers with the sample size here. Ten is small, so report it as a screening comparison rather than a result: it is enough to reject a model that fails often, not enough to separate two that rarely do.
 
 ## Session 5 — RAG
 
@@ -91,6 +141,8 @@ notes*, commit, stop.
 - [ ] Injection tests prove document and retrieved text cannot alter tool use or decision rules
 - [ ] Fully deterministic under `MockLLM`, with the complete tool-call trace recorded
 - [ ] PII masked in every log line the loop emits
+- [ ] **Agent tests use `ScriptedLLM`, not `MockLLM`.** The four ESCALATE rules and the injection defences are only meaningfully tested against a model that returns a *specific* wrong answer: a hallucinated field, or a reply that complies with an instruction embedded in a document. A hash-derived mock cannot produce either, so a suite built on it would pass while proving nothing about the safety behaviour.
+- [ ] **No agent quality number from a mock or a script.** Scripted fixtures prove the loop handles a given reply correctly; they say nothing about how often a real model produces that reply. Agent quality comes from the real-LLM sample only, labelled with model and sample size.
 
 ## Session 8 — Evaluation
 
@@ -104,6 +156,7 @@ notes*, commit, stop.
   - **ACCEPT recall** — share of truly ACCEPT bundles the system ACCEPTs. Without it, a system that escalates everything looks perfect.
   - **unnecessary-escalation rate on truly ACCEPT bundles** — the operational cost of that caution, i.e. the human review load created by bundles that needed none.
 - [ ] **Put two baselines in the same table, not in prose.** (a) **always-ESCALATE**, which has a false-ACCEPT rate of zero by construction and an ACCEPT recall of zero — it fixes the floor and shows that a zero false-ACCEPT rate is worthless on its own; (b) **the rule engine on ground-truth fields**, which is the ceiling the perception stack is working towards. Any real configuration must be read between those two, and the gap to (b) is the cost of OCR and extraction error.
+- [ ] **Two kinds of run, never mixed in one table.** The full test set runs the deterministic rules extractor plus the rule engine, and is the reproducible headline. The real-LLM sample is 30 bundles, labelled with the model name and `n=30` at every point it is quoted. A reader must be able to tell at a glance which number came from which, and no mock-derived figure appears in either.
 - [ ] **The rule engine must be evaluated on extracted fields, not ground-truth fields.** Session 1b checks the engine against bundles built from exact field values, which measures the rules and nothing else. End-to-end accuracy is a different number: it includes OCR and extraction error, so a name that extracts as `DlYA SARAF` fires KYC-004 and a misread amount can flip POL-017. Report both, and treat the gap between them as the cost of the perception stack rather than folding it into the rules' score.
 
 ## Session 9 — Packaging and demo
@@ -141,6 +194,38 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Follow-up notes added 2026-12-02 (after Session 2)
+
+- **Three Session 2 items were verifiable immediately and are recorded as
+  confirmed rather than as open questions:** the budget file and cache are
+  gitignored; no cache file contains the API key (headers are never persisted,
+  and the cache key is a hash of provider, model, messages, schema and sampling
+  options — the key is not an input to it); and both 429 backoff and
+  validation retry-then-fail are covered, by eleven named tests listed under
+  the Session 2 follow-ups.
+- **One stayed open honestly.** The structured-output mode for
+  `openai/gpt-oss-20b` is `json_object` in the shipped example, which is what
+  the live check ran under, but whether Groq accepts `json_schema` for that
+  model is **unverified**. It matters more than it looks: because output is
+  always validated locally, guessing wrong degrades into silent extra retries
+  rather than an error, so it would consume free-tier budget without anyone
+  noticing. Recorded as a check to do before Session 4 depends on it.
+- **The key-in-cache property holds by construction today but nothing enforces
+  it**, so a regression test is listed. A later change that persisted request
+  headers "for debugging" would break it silently, and a secret in a cache file
+  is exactly the kind of leak that is found long afterwards.
+- **`MockLLM` is for plumbing, `ScriptedLLM` is for behaviour.** A hash-derived
+  reply cannot be *wrong in a specific way*, and specific wrongness --
+  a hallucinated field, a reply that obeys an injected instruction -- is the
+  only thing that tests the safety rules. Noted under Sessions 4 and 7, where
+  the fixtures are needed.
+- **Quality numbers come from the real-LLM sample only, at n=30, labelled.**
+  Noted under Sessions 4, 7 and 8. The project rule against reporting
+  uncomputed numbers extends to this: an accuracy figure measured against a
+  mock is a number about the mock, and a 30-bundle sample is an estimate with a
+  wide interval, not the system's accuracy. Full-test-set runs stay on the
+  deterministic rules extractor so the headline remains reproducible and free.
 
 ### Session 2 — 2026-12-02
 
