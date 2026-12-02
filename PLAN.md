@@ -44,7 +44,7 @@ notes*, commit, stop.
 - [ ] A trivial baseline (majority class) reported beside it, so the gain is attributable
 - [ ] Heavy dependencies live in the `ml` extra; the core install is unaffected and tests skip cleanly when it is absent
 - [ ] Per-type pipeline routing driven by config, not by a code branch
-- [ ] Results written as long-format rows labelled with the model id
+- [ ] `OCREngine` widened with `read_detailed(img) -> OCRResult` carrying the text, the mean confidence, and per-word boxes with per-word confidence; `read(img) -> str` kept as a thin wrapper over it so every v1 caller and test is unchanged
 
 ## Session 4 — Field extraction
 
@@ -52,7 +52,7 @@ notes*, commit, stop.
 - [ ] Pydantic models for extracted fields, carrying confidence and the evidence (bbox or transcript span)
 - [ ] Field-level exact-match accuracy as a sibling of `metrics.score`, written long-format
 - [ ] Scored against the generator's `<doc_id>.json` supervision, with a per-field breakdown
-- [ ] Missing and low-confidence fields represented explicitly, never silently dropped — Session 7 depends on this
+- [ ] Missing and low-confidence fields represented explicitly, never silently dropped, using the per-word confidence `read_detailed` provides from Session 3 — Session 7 depends on this
 
 ## Session 5 — RAG
 
@@ -90,7 +90,7 @@ notes*, commit, stop.
 
 - [ ] `make all` still reproduces v1; new make targets cover the v2 paths
 - [ ] `ml`, `agent` and `demo` extras install cleanly; the core install stays light
-- [ ] Demo shows the whole trace: stages, OCR, fields, retrieved rules, decision and citations
+- [ ] Demo is the existing Flask app in `demo/app.py`, extended in place — no Streamlit — showing the whole trace: stages, OCR, fields, retrieved rules, decision and citations
 - [ ] README and `docs/` updated; `.env.example` only, no secrets
 - [ ] Full suite green offline and ruff clean
 
@@ -112,12 +112,27 @@ Later sessions append here. Record defaults chosen without asking, and why.
   dependency list is unchanged, so `pip install -e .` stays light.
 - **`requirements.txt` is untouched.** It pins the exact versions that produced
   the v1 numbers; v2 dependencies belong in extras, per CLAUDE.md.
-- **Known interface gap, relevant to Sessions 4 and 7.** `OCREngine.read`
+- **Known interface gap, relevant to Sessions 3, 4 and 7.** `OCREngine.read`
   returns a plain string. `TesseractEngine.confidence` already returns mean
   per-word confidence via `image_to_data`, but it is not on the Protocol, so
   nothing generic can read it. The "low OCR confidence" ESCALATE rule needs it
-  on the Protocol — widening `OCREngine` is a real interface change and should
-  be made deliberately in Session 4, not improvised in Session 7.
+  on the Protocol — widening `OCREngine` is a real interface change and is
+  closed deliberately in Session 3, not improvised in Session 7.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 0 addendum — 2026-12-02
+
+- **The `OCREngine` widening moves to Session 3, not Session 4.** The
+  classifier session is already inside the OCR layer, so the interface change
+  lands there and Session 4 consumes it rather than making it.
+- **Agreed shape of the widening.** Add `read_detailed(img) -> OCRResult`,
+  where `OCRResult` carries the text, the mean confidence, and the words with
+  their boxes and per-word confidence. Keep `read(img) -> str` as a thin
+  wrapper over `read_detailed`, so every v1 caller and test keeps working
+  unchanged and there is one implementation rather than two code paths. This is
+  the change `docs/EXTENDING.md` §7 calls out as "a real interface change rather
+  than a drop-in"; update that section when it is made.
+- **The demo stays Flask.** Session 9 extends the existing `demo/app.py` in
+  place. No Streamlit, and no second UI stack.
