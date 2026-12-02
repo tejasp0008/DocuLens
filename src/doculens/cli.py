@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from doculens.config import Config, ConfigError, load_config
+from doculens.data.bundles import claim_number_history, generate_bundles, load_bundle
 from doculens.data.corpus import CorpusError, build_degraded_corpus, select_evaluation_items
 from doculens.data.generator import generate_corpus
 from doculens.eval.ablation import run_ablation
@@ -24,6 +25,9 @@ from doculens.eval.runner import default_jobs, run_and_save, summarise_overall
 from doculens.logging_setup import configure_logging
 from doculens.ocr.base import OCRError
 from doculens.ocr.tesseract_engine import TesseractEngine, ensure_tesseract
+from doculens.rag.corpus import CorpusError as ClauseCorpusError
+from doculens.rag.corpus import write_manifest
+from doculens.rules.engine import RuleConfigError, RuleEngine
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +83,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers.add_parser("report", help="write tables, charts and figures from existing results")
+
+    bundles = subparsers.add_parser(
+        "generate-bundles", help="generate labelled claim bundles for the decision engine"
+    )
+    bundles.add_argument(
+        "--n-bundles", type=int, default=None, help="override bundles.n_bundles for a quick run"
+    )
+    bundles.add_argument(
+        "--check",
+        action="store_true",
+        help="also run the rule engine over every bundle and report label agreement",
+    )
+
+    subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
 
     everything = subparsers.add_parser(
         "all", help="generate, degrade, run, ablate and report in one go"
@@ -329,6 +347,100 @@ def _print_headline_by_degradation(config: Config, results: pd.DataFrame) -> Non
         print(f"  {degradation:<14s} {base:10.4f} {head:20.4f} {change:>10s}")
 
 
+def command_generate_bundles(config: Config, args: argparse.Namespace) -> int:
+    """Generate labelled claim bundles and print the decision distribution.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    manifest = generate_bundles(
+        config, n_bundles=args.n_bundles, show_progress=not args.no_progress
+    )
+    print(f"\nGenerated {len(manifest)} bundles in {config.paths.bundles_dir}")
+    print("\n  expected decision distribution")
+    for decision, count in manifest["expected_decision"].value_counts().sort_index().items():
+        share = count / len(manifest) * 100.0
+        print(f"    {decision:<10s} {count:4d}  ({share:4.1f}%)")
+    print("\n  scenarios")
+    for scenario, count in manifest["scenario"].value_counts().sort_index().items():
+        print(f"    {scenario:<28s} {count:4d}")
+    splits = manifest["split"].value_counts().sort_index()
+    degraded = int((manifest["degradation"] != "none").sum())
+    print("\n  split sizes: " + ", ".join(f"{k}={v}" for k, v in splits.items()))
+    print(f"  degraded:    {degraded}/{len(manifest)} bundles")
+    print(f"  manifest:    {config.paths.manifest_bundles}")
+
+    if args.check:
+        _check_bundle_labels(config, manifest)
+    return EXIT_OK
+
+
+def _check_bundle_labels(config: Config, manifest: pd.DataFrame) -> None:
+    """Run the rule engine over every generated bundle and report agreement.
+
+    The labels come from how each bundle was constructed, never from the
+    engine, so this is a real check: a disagreement means either the generator
+    or the rules are wrong.
+
+    Args:
+        config: Validated configuration.
+        manifest: The bundle manifest just written.
+    """
+    engine = RuleEngine.from_path(config.rules_path)
+    disagreements: list[str] = []
+    for row in manifest.itertuples(index=False):
+        bundle, expected, expected_ids, _ = load_bundle(config.paths.root / row.directory)
+        verdict = engine.evaluate(
+            bundle, seen_claim_numbers=claim_number_history(manifest, row.bundle_id)
+        )
+        if verdict.decision is not expected or verdict.cited_rule_ids != tuple(expected_ids):
+            disagreements.append(
+                f"    {row.bundle_id} ({row.scenario}): expected "
+                f"{expected.value}{list(expected_ids)}, got "
+                f"{verdict.decision.value}{list(verdict.cited_rule_ids)}"
+            )
+    print(f"\n  engine:      {engine.name}")
+    if disagreements:
+        print(f"  DISAGREEMENTS: {len(disagreements)}/{len(manifest)}")
+        for line in disagreements:
+            print(line)
+    else:
+        print(f"  agreement:   {len(manifest)}/{len(manifest)} bundles match their labels")
+
+
+def command_build_corpus_manifest(config: Config, args: argparse.Namespace) -> int:
+    """Index the clause corpus and write its manifest.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments. Unused.
+
+    Returns:
+        Process exit code.
+    """
+    del args
+    destination = write_manifest(config.paths.corpus_dir, config.paths.root)
+    manifest = pd.read_csv(destination)
+    engine = RuleEngine.from_path(config.rules_path)
+    known = set(manifest["clause_id"])
+    unresolved = [rule_id for rule_id in engine.rules.rule_ids if rule_id not in known]
+
+    print(f"\nIndexed {len(manifest)} clauses from {config.paths.corpus_dir}")
+    for category, count in manifest["category"].value_counts().sort_index().items():
+        print(f"    {category:<22s} {count:3d}")
+    print(f"  manifest:    {destination}")
+    if unresolved:
+        print(f"  ERROR: rule ids with no clause: {unresolved}", file=sys.stderr)
+        return EXIT_USAGE
+    print(f"  every one of the {len(engine.rules.rule_ids)} rule ids resolves to a clause")
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -336,6 +448,8 @@ _COMMANDS = {
     "ablate": command_ablate,
     "report": command_report,
     "all": command_all,
+    "generate-bundles": command_generate_bundles,
+    "build-corpus-manifest": command_build_corpus_manifest,
 }
 
 
@@ -356,7 +470,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command in _OCR_COMMANDS:
             ensure_tesseract()
         return _COMMANDS[args.command](config, args)
-    except (ConfigError, CorpusError, OCRError, FileNotFoundError, ValueError) as exc:
+    except (
+        ConfigError,
+        CorpusError,
+        ClauseCorpusError,
+        RuleConfigError,
+        OCRError,
+        FileNotFoundError,
+        ValueError,
+    ) as exc:
         logger.debug("command failed", exc_info=True)
         print(f"\nerror: {exc}", file=sys.stderr)
         return EXIT_USAGE

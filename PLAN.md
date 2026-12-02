@@ -24,11 +24,11 @@ notes*, commit, stop.
 
 ## Session 1 — Data and corpus
 
-- [ ] Synthetic Indian KYC and claim document types generated with exact ground-truth JSON, seeded from 42; synthetic only, never real Aadhaar or PAN images
-- [ ] A policy-wording corpus with stable chunk ids and a citable `source` for every passage
-- [ ] A labelled set of claim scenarios: expected decision (ACCEPT / ESCALATE / REJECT) and the rule each decision must cite
-- [ ] Train/val/test split fixed and recorded before any tuning; no scenario in more than one split
-- [ ] Tests cover generation determinism and manifest schema, offline; v1 corpus hashes unchanged
+- [x] Synthetic Indian KYC and claim document types generated with exact ground-truth JSON, seeded from 42; synthetic only, never real Aadhaar or PAN images
+- [x] A policy-wording corpus with stable chunk ids and a citable `source` for every passage
+- [x] A labelled set of claim scenarios: expected decision (ACCEPT / ESCALATE / REJECT) and the rule each decision must cite
+- [x] Train/val/test split fixed and recorded before any tuning; each bundle in exactly one split, every scenario present in all three
+- [x] Tests cover generation determinism and manifest schema, offline; v1 reproduction verified
 
 ## Session 2 — LLM layer
 
@@ -121,6 +121,72 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 1 — 2026-12-02
+
+**Delivered.** Three new layouts (`repair_estimate`, `pan_card`,
+`driving_licence`), a YAML rule engine with seven rules, twelve bundle
+scenarios, a 52-clause corpus, two CLI subcommands, 66 new tests (200 total).
+
+- **v1 is intact and was verified, not assumed.** The current generator is
+  byte-identical to `v1-dip` for all 60 v1 documents, and recomputed CER on the
+  committed results matches to 1e-9 on the `pipeline_full` path, which depends
+  on exact image bytes. `data.doc_types` is untouched, so `make all` still
+  builds the same corpus. *Note:* the on-disk `data/clean` had drifted from the
+  committed results at some earlier point; `doculens generate` restored it. The
+  drift pre-dated this session — the tagged-generator comparison proves the new
+  code did not cause it.
+- **Identity layouts are deliberately not reproductions.** The PAN-style and
+  licence-style records use this project's ordinary label/value form, invented
+  authorities ("BHARAT TAXPAYER IDENTITY AUTHORITY (FICTIONAL)"), and random
+  numbers. The brief asked for the synthetic marker in metadata and not on the
+  page, so `DocumentRecord.synthetic` carries it and nothing is stamped on the
+  image; safety comes from the layouts not being visual replicas.
+- **The policy period is not read off the document.** `PolicyRecord` models the
+  insurer's policy-master lookup. This was forced: adding policy dates to the
+  v1 claim form would have changed its ground-truth text and broken v1
+  reproduction. It is also the more realistic design.
+- **Rule outcomes resolve ESCALATE > REJECT > ACCEPT**, declared in
+  `configs/rules.yaml`. A bundle whose identity is ambiguous or whose paperwork
+  is unreadable has not been shown to be *rejectable* either, so a human
+  decides. Non-deciding hits are still recorded on the verdict for audit.
+- **Checks are named functions in a registry, never expressions from config.**
+  Document text is untrusted input; a config able to evaluate expressions over
+  it would turn page content into executed code.
+- **Labels come from construction, never from the engine.** Each scenario is
+  built around a known defect, so the engine can be checked against the labels.
+  It agrees on 60/60 bundles. Four of the twelve scenarios are deliberate
+  *near misses* (amount exactly at the limit, loss on the last day of cover,
+  invoice dated the first day of cover, name reordered with an honorific) that
+  must not fire — those are what catch an over-eager rule.
+- **Amount-above-limit lowers the sum insured rather than inflating the
+  invoice**, so the invoice's internal arithmetic (subtotal, CGST, SGST, total)
+  stays consistent.
+- **Splits are stratified per scenario.** An unstratified shuffle of ~60
+  bundles across 12 scenarios can leave a scenario out of the test split, which
+  is a rule nobody is measuring. Allocation is by midpoint position, not by
+  rounding counts: `round(0.2 * 2) == 0` silently deletes the validation split.
+  *Consequence to accept:* with 5 bundles per scenario the realised split is
+  40/20/40 rather than the configured 50/20/30, because 50/20/30 of five is not
+  reachable. The configured fractions are a target, not a guarantee, at this
+  corpus size.
+- **`data/corpus/` is tracked in git**, unlike the rest of `data/`. Clauses are
+  authored content: a decision cites a clause id, so the text behind that id
+  must not change underneath it. Generated bundles stay ignored.
+- **Pydantic added to core dependencies** (pinned `2.14.4`), not to an extra.
+  It is light and every tool contract from Session 6 onward needs it; without
+  it `make setup && make test` would fail.
+- **A v1 test assumption was relaxed, not the layouts padded.**
+  `test_generated_document_has_text_and_fields` asserted every layout has more
+  than ten fields, which is false for a compact identity record (nine). The
+  floor is now declared per layout rather than padding the card with filler.
+- **Not done, deliberately:** no Makefile targets for the new subcommands, and
+  the rule engine is not wired into `make all`. Both are Session 9 packaging
+  work, and `make all` must keep meaning "reproduce v1".
+- **Known gap for Session 3:** `unreadable_document` currently fires on
+  `DocumentRecord.readable`, set by construction. The `min_confidence: 55.0`
+  branch is written and unit-tested but inert until `read_detailed` supplies
+  measured confidence.
 
 ### Session 0 addendum — 2026-12-02
 

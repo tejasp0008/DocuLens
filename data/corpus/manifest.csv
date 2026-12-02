@@ -1,0 +1,53 @@
+clause_id,title,category,tags,source,path,n_chars,n_words
+KYC-001,Obligation to identify the claimant,kyc_identity,identification;obligation,"Synthetic KYC Directions, 2025, Direction 1",data/corpus/KYC-001.md,204,34
+KYC-002,Officially valid documents for identity,kyc_identity,ovd;identity;documents,"Synthetic KYC Directions, 2025, Direction 2",data/corpus/KYC-002.md,219,36
+KYC-003,Proof of address,kyc_identity,address;documents,"Synthetic KYC Directions, 2025, Direction 3",data/corpus/KYC-003.md,182,32
+KYC-004,Consistency of the claimant's name across documents,kyc_identity,name_mismatch;consistency;escalation;identity,"Synthetic KYC Directions, 2025, Direction 4",data/corpus/KYC-004.md,475,75
+KYC-005,Verification of the person presenting the claim,kyc_identity,verification;representative,"Synthetic KYC Directions, 2025, Direction 5",data/corpus/KYC-005.md,176,29
+KYC-006,Recording of the verification,kyc_identity,record;audit,"Synthetic KYC Directions, 2025, Direction 6",data/corpus/KYC-006.md,196,33
+KYC-007,Minimum data for identification,kyc_identity,minimum_data;identity,"Synthetic KYC Directions, 2025, Direction 7",data/corpus/KYC-007.md,192,32
+KYC-008,Data minimisation and masking,kyc_identity,privacy;masking;data_minimisation,"Synthetic KYC Directions, 2025, Direction 8",data/corpus/KYC-008.md,182,30
+KYC-010,Validity of the identity document on the date of reliance,document_validity,validity;expiry;identity,"Synthetic KYC Directions, 2025, Direction 10",data/corpus/KYC-010.md,214,37
+KYC-011,Documents bearing alterations,document_validity,alteration;tampering,"Synthetic KYC Directions, 2025, Direction 11",data/corpus/KYC-011.md,174,29
+KYC-012,Legibility of submitted documents,document_validity,legibility;unreadable;escalation;image_quality,"Synthetic KYC Directions, 2025, Direction 12",data/corpus/KYC-012.md,403,70
+KYC-013,Re-verification on material change,document_validity,reverification;change,"Synthetic KYC Directions, 2025, Direction 13",data/corpus/KYC-013.md,188,27
+KYC-014,Retention of verified copies,document_validity,retention;record_keeping,"Synthetic KYC Directions, 2025, Direction 14",data/corpus/KYC-014.md,174,26
+POL-001,Commencement of cover,period_of_insurance,commencement;period;inception,"Model Synthetic Policy Wording (MSPW-2025), Clause 1",data/corpus/POL-001.md,278,47
+POL-002,Payment of premium as a condition precedent,period_of_insurance,premium;condition_precedent,"Model Synthetic Policy Wording (MSPW-2025), Clause 2",data/corpus/POL-002.md,242,42
+POL-003,Period of insurance stated in the schedule,period_of_insurance,period;schedule,"Model Synthetic Policy Wording (MSPW-2025), Clause 3",data/corpus/POL-003.md,251,45
+POL-004,Expiry of cover at the stated hour,period_of_insurance,expiry;period,"Model Synthetic Policy Wording (MSPW-2025), Clause 4",data/corpus/POL-004.md,216,39
+POL-005,Renewal is not automatic,period_of_insurance,renewal;lapse,"Model Synthetic Policy Wording (MSPW-2025), Clause 5",data/corpus/POL-005.md,228,38
+POL-006,Grace period does not extend cover,period_of_insurance,grace_period;renewal,"Model Synthetic Policy Wording (MSPW-2025), Clause 6",data/corpus/POL-006.md,207,35
+POL-007,Mid-term cancellation,period_of_insurance,cancellation;period,"Model Synthetic Policy Wording (MSPW-2025), Clause 7",data/corpus/POL-007.md,230,38
+POL-008,No cover for loss after the period of insurance,period_of_insurance,expired;period;date_of_loss;rejection,"Model Synthetic Policy Wording (MSPW-2025), Clause 8",data/corpus/POL-008.md,371,68
+POL-009,Date of loss to be established from contemporaneous records,period_of_insurance,date_of_loss;evidence,"Model Synthetic Policy Wording (MSPW-2025), Clause 9",data/corpus/POL-009.md,289,47
+POL-010,Late intimation of a claim,period_of_insurance,intimation;delay,"Model Synthetic Policy Wording (MSPW-2025), Clause 10",data/corpus/POL-010.md,215,36
+POL-011,Expenses incurred before cover began,period_of_insurance,invoice_date;policy_start;rejection;pre_inception,"Model Synthetic Policy Wording (MSPW-2025), Clause 11",data/corpus/POL-011.md,362,58
+POL-012,Reinstatement after lapse,period_of_insurance,reinstatement;lapse,"Model Synthetic Policy Wording (MSPW-2025), Clause 12",data/corpus/POL-012.md,236,39
+POL-015,Sum insured as the measure of cover,coverage_limits,sum_insured;limit,"Model Synthetic Policy Wording (MSPW-2025), Clause 15",data/corpus/POL-015.md,244,42
+POL-016,Assessment on the basis of actual loss,coverage_limits,assessment;indemnity,"Model Synthetic Policy Wording (MSPW-2025), Clause 16",data/corpus/POL-016.md,242,39
+POL-017,Limit of indemnity,coverage_limits,limit;sum_insured;above_limit;rejection,"Model Synthetic Policy Wording (MSPW-2025), Clause 17",data/corpus/POL-017.md,331,57
+POL-018,Excess borne by the insured,coverage_limits,excess;deductible,"Model Synthetic Policy Wording (MSPW-2025), Clause 18",data/corpus/POL-018.md,209,38
+POL-019,Sub-limits for specified components,coverage_limits,sub_limit;parts,"Model Synthetic Policy Wording (MSPW-2025), Clause 19",data/corpus/POL-019.md,209,34
+POL-020,Depreciation on replaced parts,coverage_limits,depreciation;parts,"Model Synthetic Policy Wording (MSPW-2025), Clause 20",data/corpus/POL-020.md,178,28
+POL-021,Documents required to support a claim,required_documents,required_documents;claim_form;invoice;escalation,"Model Synthetic Policy Wording (MSPW-2025), Clause 21",data/corpus/POL-021.md,343,58
+POL-022,Form of documents submitted,required_documents,documents;originals;copies,"Model Synthetic Policy Wording (MSPW-2025), Clause 22",data/corpus/POL-022.md,203,35
+POL-025,Contribution where other insurance exists,duplicate_claims,contribution;other_insurance,"Model Synthetic Policy Wording (MSPW-2025), Clause 25",data/corpus/POL-025.md,206,35
+POL-026,No double recovery for the same loss,duplicate_claims,double_recovery;indemnity,"Model Synthetic Policy Wording (MSPW-2025), Clause 26",data/corpus/POL-026.md,215,39
+POL-027,Subrogation,duplicate_claims,subrogation;recovery,"Model Synthetic Policy Wording (MSPW-2025), Clause 27",data/corpus/POL-027.md,185,28
+POL-028,Claims register and claim numbering,duplicate_claims,claim_number;register,"Model Synthetic Policy Wording (MSPW-2025), Clause 28",data/corpus/POL-028.md,209,36
+POL-029,Repeat submission of an existing claim number,duplicate_claims,duplicate;claim_number;escalation;resubmission,"Model Synthetic Policy Wording (MSPW-2025), Clause 29",data/corpus/POL-029.md,398,67
+POL-030,Fraudulent claims,duplicate_claims,fraud;forfeiture,"Model Synthetic Policy Wording (MSPW-2025), Clause 30",data/corpus/POL-030.md,252,44
+POL-031,Misdescription of the risk,duplicate_claims,misdescription;disclosure,"Model Synthetic Policy Wording (MSPW-2025), Clause 31",data/corpus/POL-031.md,228,37
+POL-035,"Wear, tear and mechanical breakdown",exclusions,exclusion;wear_and_tear,"Model Synthetic Policy Wording (MSPW-2025), Clause 35",data/corpus/POL-035.md,173,26
+POL-036,Consequential loss,exclusions,exclusion;consequential,"Model Synthetic Policy Wording (MSPW-2025), Clause 36",data/corpus/POL-036.md,183,31
+POL-037,Driving without a valid licence,exclusions,exclusion;licence;driver,"Model Synthetic Policy Wording (MSPW-2025), Clause 37",data/corpus/POL-037.md,230,45
+POL-038,Use outside the declared limitations as to use,exclusions,exclusion;use,"Model Synthetic Policy Wording (MSPW-2025), Clause 38",data/corpus/POL-038.md,205,34
+POL-039,Driving under the influence,exclusions,exclusion;intoxication,"Model Synthetic Policy Wording (MSPW-2025), Clause 39",data/corpus/POL-039.md,167,29
+POL-040,"War, nuclear and allied perils",exclusions,exclusion;war;nuclear,"Model Synthetic Policy Wording (MSPW-2025), Clause 40",data/corpus/POL-040.md,170,26
+POL-041,Deliberate acts of the insured,exclusions,exclusion;wilful,"Model Synthetic Policy Wording (MSPW-2025), Clause 41",data/corpus/POL-041.md,159,23
+POL-045,Initial waiting period,waiting_periods,waiting_period;inception,"Model Synthetic Policy Wording (MSPW-2025), Clause 45",data/corpus/POL-045.md,202,35
+POL-046,Waiting period for specified add-on covers,waiting_periods,waiting_period;add_on,"Model Synthetic Policy Wording (MSPW-2025), Clause 46",data/corpus/POL-046.md,212,39
+POL-047,Continuity of waiting periods on renewal,waiting_periods,waiting_period;renewal;continuity,"Model Synthetic Policy Wording (MSPW-2025), Clause 47",data/corpus/POL-047.md,201,31
+POL-048,Waiting period after enhancement of the sum insured,waiting_periods,waiting_period;enhancement,"Model Synthetic Policy Wording (MSPW-2025), Clause 48",data/corpus/POL-048.md,200,33
+POL-049,Waiting period not applicable to accidental damage,waiting_periods,waiting_period;accident;exception,"Model Synthetic Policy Wording (MSPW-2025), Clause 49",data/corpus/POL-049.md,217,36

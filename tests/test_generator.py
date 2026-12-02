@@ -23,12 +23,27 @@ def test_generated_document_has_the_expected_shape(config, doc_type):
     assert document.image.dtype == np.uint8
 
 
+# An identity record carries far fewer fields than a page-sized claim form, so
+# the floor is per layout rather than one number for all of them.
+MIN_FIELDS = {
+    "claim_form": 11,
+    "invoice": 11,
+    "repair_estimate": 11,
+    "pan_card": 8,
+    "driving_licence": 11,
+}
+
+
 @pytest.mark.parametrize("doc_type", available_doc_types())
 def test_generated_document_has_text_and_fields(config, doc_type):
     document = generate_document("doc_001", doc_type, seed=1, data=config.data)
     assert len(document.text.splitlines()) > 10
-    assert len(document.fields) > 10
+    assert len(document.fields) >= MIN_FIELDS[doc_type]
     assert all(value for value in document.fields.values())
+
+
+def test_every_layout_has_a_declared_field_floor():
+    assert set(MIN_FIELDS) == set(available_doc_types())
 
 
 @pytest.mark.parametrize("doc_type", available_doc_types())

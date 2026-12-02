@@ -85,6 +85,23 @@ degradations:
 #     thresholding already handles the shadow gradient CLAHE was meant to fix. It is
 #     therefore NOT in pipeline_full; `pipeline_clahe` below keeps it so the cost
 #     stays visible in the results rather than being quietly dropped.
+# ---------------------------------------------------------------- v2: bundles
+# Labelled claim bundles for the decision engine. Independent of the v1 corpus
+# above: `data.doc_types` is untouched, so `make all` still reproduces v1.
+bundles:
+  n_bundles: 60
+  # Fraction of bundles whose pages are degraded, using the same degradation
+  # registry as v1. One degradation per bundle: one bundle is one capture.
+  degraded_share: 0.4
+  split: {train: 0.5, val: 0.2, test: 0.3}
+  # All bundle dates are anchored here rather than to today, so regenerating
+  # the corpus later never changes a label.
+  reference_date: 2026-01-01
+
+# ------------------------------------------------------------------ v2: rules
+rules:
+  path: configs/rules.yaml
+
 pipelines:
   pipeline_basic:
     - stage: grayscale

@@ -14,6 +14,7 @@ import logging
 import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,21 @@ class Paths:
     def manifest_degraded(self) -> Path:
         """CSV manifest mapping each degraded file to doc, degradation and level."""
         return self.data_dir / "manifest_degraded.csv"
+
+    @property
+    def bundles_dir(self) -> Path:
+        """Directory holding one subdirectory per generated claim bundle."""
+        return self.data_dir / "bundles"
+
+    @property
+    def manifest_bundles(self) -> Path:
+        """CSV manifest of generated bundles, their labels and their split."""
+        return self.data_dir / "manifest_bundles.csv"
+
+    @property
+    def corpus_dir(self) -> Path:
+        """Directory holding the authored policy and KYC clause corpus."""
+        return self.data_dir / "corpus"
 
     @property
     def results_long(self) -> Path:
@@ -149,6 +165,27 @@ class DataConfig:
     text_colour: int
     font: FontConfig
     split: SplitConfig
+
+
+@dataclass(frozen=True)
+class BundlesConfig:
+    """Settings for labelled claim-bundle generation.
+
+    Attributes:
+        n_bundles: How many bundles to generate.
+        degraded_share: Fraction of bundles whose pages are degraded, in
+            ``[0, 1]``. One degradation per bundle, because one bundle is one
+            capture session.
+        split: Train/val/test fractions, applied per scenario.
+        reference_date: The date all bundle dates are anchored to. Fixed rather
+            than ``today`` so that regenerating next month cannot change a
+            single label.
+    """
+
+    n_bundles: int
+    degraded_share: float
+    split: SplitConfig
+    reference_date: date
 
 
 @dataclass(frozen=True)
@@ -268,6 +305,8 @@ class Config:
     ocr: OcrConfig
     segmentation: SegmentationConfig
     eval: EvalConfig
+    bundles: BundlesConfig
+    rules_path: Path
     source_path: Path = field(default_factory=lambda: Path("configs/default.yaml"))
 
     def build_pipeline(self, name: str) -> Pipeline:
@@ -547,6 +586,23 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         ),
     )
 
+    # The v2 sections are optional so that a v1 config file still loads and
+    # still reproduces the v1 numbers without edits.
+    bundles_raw = _require_mapping(raw.get("bundles") or {}, "bundles")
+    split_raw = _require_mapping(bundles_raw.get("split") or {}, "bundles.split")
+    bundles = BundlesConfig(
+        n_bundles=int(bundles_raw.get("n_bundles", 60)),
+        degraded_share=float(bundles_raw.get("degraded_share", 0.4)),
+        split=SplitConfig(
+            train=float(split_raw.get("train", 0.5)),
+            val=float(split_raw.get("val", 0.2)),
+            test=float(split_raw.get("test", 0.3)),
+        ),
+        reference_date=_parse_reference_date(bundles_raw.get("reference_date", "2026-01-01")),
+    )
+    rules_raw = _require_mapping(raw.get("rules") or {}, "rules")
+    rules_path = _resolve(root, str(rules_raw.get("path", "configs/rules.yaml")))
+
     return Config(
         seed=seed,
         paths=paths,
@@ -556,8 +612,32 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         ocr=ocr,
         segmentation=segmentation,
         eval=eval_cfg,
+        bundles=bundles,
+        rules_path=rules_path,
         source_path=source,
     )
+
+
+def _parse_reference_date(value: Any) -> date:
+    """Parse the bundle reference date from the config.
+
+    Args:
+        value: An ISO date string, or a ``date`` if PyYAML already parsed one.
+
+    Returns:
+        The reference date.
+
+    Raises:
+        ConfigError: If the value is not an ISO date.
+    """
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError as exc:
+        raise ConfigError(
+            f"bundles.reference_date must be an ISO date (YYYY-MM-DD), got {value!r}"
+        ) from exc
 
 
 def _validate(config: Config) -> None:
@@ -575,6 +655,12 @@ def _validate(config: Config) -> None:
     """
     if config.data.n_docs < 1:
         raise ConfigError(f"data.n_docs must be >= 1, got {config.data.n_docs}")
+    if config.bundles.n_bundles < 1:
+        raise ConfigError(f"bundles.n_bundles must be >= 1, got {config.bundles.n_bundles}")
+    if not 0.0 <= config.bundles.degraded_share <= 1.0:
+        raise ConfigError(
+            f"bundles.degraded_share must be in [0, 1], got {config.bundles.degraded_share}"
+        )
     if not config.data.doc_types:
         raise ConfigError("data.doc_types must list at least one document type")
     if config.data.canvas.width < 1 or config.data.canvas.height < 1:

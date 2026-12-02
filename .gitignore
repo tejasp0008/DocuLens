@@ -4,6 +4,9 @@
 # Because the run is seeded, regenerating them should produce no diff.
 data/*
 !data/.gitkeep
+# The clause corpus is authored content, not generated output: a decision
+# cites a clause id, so the text behind that id must be version-controlled.
+!data/corpus/
 outputs/*
 !outputs/.gitkeep
 

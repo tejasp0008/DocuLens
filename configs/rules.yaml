@@ -1,0 +1,73 @@
+# DocuLens claim decision rules.
+#
+# Each rule names a check registered in `doculens.rules.checks` and the outcome
+# it asks for when that check fires. Checks are referenced by name, never as
+# expressions, because document text is untrusted input.
+#
+# Every `id` must resolve to a clause in the RAG corpus under `data/corpus/`;
+# `tests/test_rules.py::test_every_rule_id_resolves_to_a_clause` enforces this,
+# so a decision can always cite the clause it relied on.
+
+# Order in which outcomes resolve when several rules fire. ESCALATE outranks
+# REJECT deliberately: a bundle whose identity is ambiguous or whose paperwork
+# is unreadable has not been shown to be rejectable either, so it goes to a
+# human rather than being refused automatically.
+precedence: [ESCALATE, REJECT, ACCEPT]
+
+rules:
+  - id: POL-021
+    check: missing_required_document
+    outcome: ESCALATE
+    message: >-
+      A document required to assess this claim was not submitted, so the claim
+      cannot be assessed as presented.
+    params:
+      required_kinds: [claim_form, invoice]
+
+  - id: POL-008
+    check: policy_expired
+    outcome: REJECT
+    message: >-
+      The loss occurred after the period of insurance ended, so there was no
+      cover in force on the date of loss.
+
+  - id: POL-017
+    check: amount_above_limit
+    outcome: REJECT
+    message: >-
+      The amount claimed exceeds the limit of indemnity recorded for this
+      policy.
+    params:
+      tolerance_inr: 1.0
+
+  - id: KYC-004
+    check: name_mismatch
+    outcome: ESCALATE
+    message: >-
+      The name differs across the submitted documents, so the identity of the
+      claimant is not established.
+
+  - id: POL-011
+    check: invoice_date_before_policy_start
+    outcome: REJECT
+    message: >-
+      Repair paperwork is dated before cover began, so the expense falls
+      outside the period of insurance.
+
+  - id: POL-029
+    check: duplicate_claim_number
+    outcome: ESCALATE
+    message: >-
+      This claim number has already been submitted against this policy and may
+      be a duplicate or a resubmission.
+
+  - id: KYC-012
+    check: unreadable_document
+    outcome: ESCALATE
+    message: >-
+      A submitted document is not legible enough to be relied upon, so its
+      contents cannot be verified.
+    params:
+      # Applied only once OCR confidence is actually measured (Session 3).
+      # Until then documents are flagged unreadable by construction.
+      min_confidence: 55.0
