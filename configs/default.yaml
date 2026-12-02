@@ -118,6 +118,17 @@ llm:
   # json_schema (provider validates) | json_object (JSON guaranteed, shape not)
   # | prompt (nothing guaranteed). Output is validated locally either way; this
   # only reduces how often the corrective retry is needed.
+  #
+  # Measured 2026-12-02 against openai/gpt-oss-20b on Groq:
+  #   json_schema  -> HTTP 400. Not because the model lacks support: Groq's
+  #                   strict mode requires `additionalProperties: false` on
+  #                   every object, and Pydantic's model_json_schema() does not
+  #                   emit it. Sending a schema through unchanged fails.
+  #   json_object  -> 200, reply validated, 370 tokens.
+  # So json_object is the shipped default: it is what works with this client as
+  # it stands. json_schema becomes usable once the client post-processes the
+  # schema (it then returned 200 and validated in 325 tokens, i.e. slightly
+  # cheaper) -- see the Session 4 item in PLAN.md.
   structured_mode: json_object
   base_url: null
   # The NAME of the environment variable, never the key itself.

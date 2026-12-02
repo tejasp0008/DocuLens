@@ -75,22 +75,21 @@ Confirmed on 2026-12-02 (read-only checks, no code changed):
     `test_schema_violating_but_valid_json_also_retries` (syntactically valid
     JSON that breaks a field constraint).
 
-Still open:
+Closed in Session 2b (2026-12-02):
 
-- [ ] **A regression test that no cache file ever contains the API key.** The
-  property holds today by construction, but nothing enforces it: a later change
-  that persisted request headers for debugging would break it silently. The
-  test should write a cache entry through a client configured with a known
-  sentinel key and assert the sentinel appears in no file under the cache
-  directory, and in no cache key.
-- [ ] **Confirm which structured-output mode `openai/gpt-oss-20b` actually
-  supports.** The shipped example config sets `structured_mode: json_object`,
-  which is the conservative choice and is what the live check ran under.
-  Whether Groq accepts `response_format: {type: json_schema}` for that model is
-  **unverified** — it was not exercised, and the local fallback means a wrong
-  guess degrades silently into extra retries rather than failing loudly. Check
-  the provider docs, try `json_schema` once against the real endpoint, and
-  record the answer here before Session 4 relies on structured extraction.
+- [x] **Regression test that the API key never reaches disk or a log.**
+  `tests/test_llm_key_leak.py`, 11 tests. A sentinel key goes through the real
+  clients with a recording transport, then everything they touched is swept:
+  cache file contents, cache file *names*, the cache key itself, the budget
+  JSON, and captured log output at DEBUG. Covers both providers, since they use
+  different header names. Two guards keep it from passing vacuously: one test
+  asserts the key *is* reaching the transport (so the others are not passing
+  because authentication silently broke), and one plants the sentinel in the
+  cache directory by hand to prove the sweep would catch a real leak. The
+  genuine `UrllibTransport` logging path is exercised against the local discard
+  port, so the real masking code runs without traffic leaving the machine.
+- [x] **Structured-output mode for `openai/gpt-oss-20b` — measured, not
+  assumed.** See the Session 2b decision note below for the numbers.
 
 ## Session 3 — Learned vision
 
@@ -111,6 +110,7 @@ Still open:
 - [ ] Missing and low-confidence fields represented explicitly, never silently dropped, using the per-word confidence `read_detailed` provides from Session 3 — Session 7 depends on this
 - [ ] **Before building the LLM extractor, find the reasoning-effort setting for the chosen model and set it low in config.** Session 2 established that `gpt-oss` models spend completion tokens reasoning before emitting content, which is why `llm-check` returned an empty string at `max_tokens=16` and 68 completion tokens for the single word `ready`. An extraction prompt will be far longer. Check the provider docs for the parameter (Groq exposes `reasoning_effort` on these models), plumb it through `llm.*`, and set it low: at 8,000 tokens per minute, reasoning overhead is the binding constraint on how many documents an evaluation can process.
 - [ ] **Measure tokens per call on a real extraction prompt and record the number in PLAN.md**, not an estimate. The per-minute token ceiling, not the request ceiling, is what will limit throughput, and that cannot be planned against until the real figure is known.
+- [ ] **Make `json_schema` mode usable by post-processing the schema.** Measured in Session 2b: Groq's strict mode rejects Pydantic's `model_json_schema()` output with HTTP 400 because `additionalProperties: false` is absent from every object. Adding it (recursively, and defaulting `required` to all properties) made the same call return 200 and validate, in 325 tokens against `json_object`'s 370. Worth doing before bulk extraction: it is roughly 14% fewer tokens per call on this prompt, and the token ceiling is the binding constraint. Keep the local validation regardless — the provider's mode reduces retries, it is not what is trusted.
 - [ ] **Add a `ScriptedLLM` returning fixture responses per scenario**, alongside `MockLLM`: at minimum a correct extraction, a hallucinated extraction (plausible values that are not on the page), and an injection-compliant reply (the model does what the fenced document told it to). `MockLLM`'s hash-based output exercises plumbing and nothing else; it cannot produce a *wrong answer of a specific kind*, which is exactly what the safety paths need to be tested against. Shared with Sessions 7 and 8.
 - [ ] **Never report a quality metric from `MockLLM`.** Its outputs are derived from a hash of the conversation and carry no information about whether a real model would answer correctly. Any accuracy, precision or failure-rate number computed against it would be a number about the mock.
 - [ ] **LLM extraction quality comes only from the real-LLM sample of 30 bundles**, labelled with the model name and the sample size wherever it is quoted. Thirty bundles is a sample, not the test set; a figure from it is an estimate with a wide interval and must never be presented as the system's accuracy.
@@ -194,6 +194,48 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 2b — 2026-12-02
+
+**Delivered.** The key-leak regression test and a capped live probe of
+structured-output modes. 11 new tests, 353 total. No client code changed.
+
+- **Structured-output probe, exactly 3 live requests against
+  `openai/gpt-oss-20b` on Groq, 2026-12-02:**
+
+  | mode | HTTP | finish_reason | tokens | validated |
+  | --- | --- | --- | --- | --- |
+  | `json_schema`, schema as Pydantic emits it | **400** | — | — | — |
+  | `json_schema`, with `additionalProperties: false` added | 200 | stop | 239+86=325 | yes |
+  | `json_object` | 200 | stop | 262+108=370 | yes |
+
+  The 400 said: `invalid JSON schema for response_format: 'ClaimField':`
+  `additionalProperties:false` must be set on every object`.
+
+- **Plainly: `json_schema` is rejected as this client currently sends it.** But
+  the cause is not model support, which was the thing actually in doubt. Groq's
+  strict mode needs a flag that `model_json_schema()` does not emit; adding it
+  made the identical call succeed. Both framings matter, and reporting only
+  "rejected" would have sent Session 4 looking for a different model.
+- **So the shipped mode stays `json_object`** in `configs/default.yaml` and the
+  README, because that is what works with the client as it stands. Setting
+  `json_schema` today would ship a config that 400s on first use. The fix is a
+  recursive schema post-process, filed under Session 4, where it pays for
+  itself: 325 tokens against 370 is about 14% fewer per call, and the
+  tokens-per-minute ceiling is what limits throughput.
+- **Both extractions were correct**, which is incidental to the probe but worth
+  noting: `value='INR 1,15,299.55'` under both modes, with Indian digit grouping
+  preserved exactly as printed. The two differed on `key` (`total_payable`
+  versus `Total Amount Payable`), which is a prompt-design problem for Session
+  4, not a mode problem.
+- **The leak test is built to fail loudly if it stops testing anything.** A
+  suite that greps for a sentinel passes trivially when nothing is written, so
+  one test asserts the key does reach the transport and another plants a
+  sentinel to confirm the sweep catches it. The first version of the log test
+  passed with an empty log; the guard caught it, and it now drives a cache hit
+  and a validation warning so there is real output to grep.
+- **No key was printed at any point.** The probe prints status, finish reason,
+  tokens and validation only; headers are never printed or logged unmasked.
 
 ### Follow-up notes added 2026-12-02 (after Session 2)
 

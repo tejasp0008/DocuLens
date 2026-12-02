@@ -277,6 +277,20 @@ used when available (`llm.structured_mode`), but the reply is always validated
 locally: the provider's mode reduces retries, it is not the thing being
 trusted.
 
+`structured_mode` defaults to `json_object`, which is a measured choice rather
+than a cautious one. Probed on 2026-12-02 against `openai/gpt-oss-20b` on Groq:
+
+| mode | result |
+| --- | --- |
+| `json_schema`, schema sent as Pydantic emits it | **HTTP 400** — Groq's strict mode requires `additionalProperties: false` on every object, which `model_json_schema()` omits |
+| `json_schema`, with that flag added | 200, reply validated, 325 tokens |
+| `json_object` | 200, reply validated, 370 tokens |
+
+So `json_schema` is not unsupported by the model; the client's schema emission
+is incompatible with it. Until the client post-processes the schema, setting
+`json_schema` would ship a config that fails on first use, so `json_object` is
+the default. It costs about 14% more tokens on this prompt.
+
 ### Untrusted text
 
 Document text and retrieved clauses are untrusted. `doculens.llm.safety` fences
