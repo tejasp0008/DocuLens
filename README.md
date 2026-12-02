@@ -198,6 +198,63 @@ make clean   # delete the generated dataset and results
 
 ---
 
+## OCR engines
+
+`OCREngine` carries two reading methods:
+
+```python
+engine.read(image)            -> str          # the v1 interface, unchanged
+engine.read_detailed(image)   -> OCRResult    # text + per-entry boxes + confidence
+```
+
+`OCRResult` is a Pydantic model: the transcript, `mean_confidence` on 0-100,
+`words` with `(left, top, width, height)` and a confidence each, plus `engine`,
+`engine_version` and `granularity`.
+
+Three details that are deliberate rather than incidental:
+
+- **`read` is a thin wrapper that passes `include_words=False`.** For Tesseract
+  the transcript comes from `image_to_string` and the geometry from a second
+  `image_to_data` pass, so always collecting words would double the cost of
+  every v1 call for data it discards.
+- **The transcript is never rebuilt from the word boxes.** Tesseract's layout
+  analysis puts line breaks into the string form that the word table cannot
+  reproduce, and every CER number in `results/` was computed against the string
+  form. Deriving text from boxes would silently change every historical result.
+- **`mean_confidence` is `None`, not `0.0`, when nothing was measured.** "Not
+  measured" and "measured, and terrible" are different claims, and the agent's
+  unreadable-document rule has to tell them apart.
+
+### Comparing engines
+
+```bash
+pip install -e '.[ml]'          # adds PaddleOCR; the core install stays light
+doculens eval-ocr               # whole test split (slow, see below)
+doculens eval-ocr --docs 6      # a fixed subset, for a quicker answer
+```
+
+This runs every installed engine against raw and preprocessed input — the 2x2
+that `docs/EXTENDING.md` has been predicting since v1 — and writes
+`results/ocr_long.csv` in the same long format as `results_long.csv`, plus
+`results/ocr_summary.csv`. It is a separate file on purpose:
+`results_long.csv` is a committed artefact that `make all` must reproduce byte
+for byte, and appending another engine's rows would make that claim untestable.
+
+**PaddleOCR is slow here.** About 6.8 s per page against Tesseract's 0.4 s on
+an Apple M5, and it already saturates every core, so thread parallelism buys
+nothing — measured, not assumed. The whole test split across four methods is
+over an hour, which is why `--docs` exists and why the sample size is printed
+with every table.
+
+Alongside CER and WER, the comparison reports **field accuracy**: of the
+ground-truth field values printed on the page, how many survive into the
+transcript. It is not extraction accuracy — there is no extractor yet — but it
+is the upper bound on one, and a fairer engine comparison than CER alone, which
+counts every character equally when a claim actually stands or falls on a
+handful of identifiers.
+
+---
+
 ## LLM layer
 
 Everything above the pipeline talks to one interface, `LLMClient`, and never to

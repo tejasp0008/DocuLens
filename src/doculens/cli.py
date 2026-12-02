@@ -17,12 +17,20 @@ import pandas as pd
 
 from doculens.config import Config, ConfigError, load_config
 from doculens.data.bundles import claim_number_history, generate_bundles, load_bundle
-from doculens.data.corpus import CorpusError, build_degraded_corpus, select_evaluation_items
+from doculens.data.corpus import (
+    CorpusError,
+    build_degraded_corpus,
+    load_degraded_manifest,
+    select_evaluation_items,
+)
 from doculens.data.generator import generate_corpus
 from doculens.data.integrity import IntegrityError, verify, write_hash_manifest
 from doculens.env import load_dotenv
 from doculens.eval.ablation import run_ablation
 from doculens.eval.failures import generate_failure_assets
+from doculens.eval.ocr_compare import build_ocr_methods, evaluate_methods, select_documents
+from doculens.eval.ocr_compare import summarise as summarise_ocr
+from doculens.eval.ocr_compare import summarise_by_degradation as summarise_ocr_by_degradation
 from doculens.eval.report import build_report
 from doculens.eval.runner import default_jobs, run_and_save, summarise_overall
 from doculens.llm.base import LLMError, system, user
@@ -104,6 +112,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
+
+    ocr_cmp = subparsers.add_parser(
+        "eval-ocr", help="compare OCR engines on the test split, raw and preprocessed"
+    )
+    ocr_cmp.add_argument(
+        "--docs",
+        type=int,
+        default=None,
+        help="evaluate only the first N test-split documents (PaddleOCR is slow)",
+    )
+    ocr_cmp.add_argument(
+        "--pipeline", default=None, help="DIP pipeline to compare against raw input"
+    )
+    ocr_cmp.add_argument(
+        "--engines",
+        nargs="+",
+        default=None,
+        help="engines to compare (default: every implemented engine that is installed)",
+    )
 
     subparsers.add_parser("hash-data", help="record SHA-256 hashes of all generated data")
 
@@ -587,6 +614,66 @@ def command_llm_check(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def command_eval_ocr(config: Config, args: argparse.Namespace) -> int:
+    """Compare OCR engines on the test split and print the real table.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    manifest = load_degraded_manifest(config)
+    clean = pd.read_csv(config.paths.manifest_clean)
+    doc_ids = select_documents(clean, "test", args.docs)
+    pipeline_name = args.pipeline or config.eval.report.headline_method
+    methods = build_ocr_methods(config, pipeline_name, args.engines)
+
+    conditions = manifest[manifest["doc_id"].isin(set(doc_ids))]
+    print(
+        f"\nComparing {len(methods)} methods over {len(doc_ids)} test-split documents "
+        f"x {conditions.groupby(['degradation', 'level']).ngroups} conditions "
+        f"= {len(conditions)} images ({len(conditions) * len(methods)} OCR calls)"
+    )
+    for method in methods:
+        print(f"  {method.name:28s} engine={method.engine.name} pre={method.pipeline_name}")
+
+    results = evaluate_methods(
+        config, conditions, methods, doc_ids, show_progress=not args.no_progress
+    )
+    destination = config.paths.results_dir / "ocr_long.csv"
+    config.paths.ensure_dirs()
+    results.to_csv(destination, index=False)
+
+    overall = summarise_ocr(results)
+    overall.to_csv(config.paths.results_dir / "ocr_summary.csv", index=False)
+    by_degradation = summarise_ocr_by_degradation(results)
+
+    n_docs = results["doc_id"].nunique()
+    per_method = len(results) // len(methods)
+    print(f"\n  per method  (n={per_method} images per method, {n_docs} documents)")
+    header = (
+        f"    {'method':26s} {'engine':11s} {'version':9s} {'CER':>8s} {'WER':>8s} "
+        f"{'field acc':>10s} {'conf':>7s} {'ocr ms':>9s}"
+    )
+    print(header)
+    for row in overall.itertuples(index=False):
+        confidence = "n/a" if pd.isna(row.mean_confidence) else f"{row.mean_confidence:.1f}"
+        print(
+            f"    {row.method:26s} {row.engine:11s} {row.engine_version:9s} "
+            f"{row.cer_mean:8.4f} {row.wer_mean:8.4f} {row.field_accuracy_mean:10.4f} "
+            f"{confidence:>7s} {row.ocr_ms_mean:9.1f}"
+        )
+
+    print("\n  mean CER by degradation")
+    print("    " + by_degradation.to_string().replace("\n", "\n    "))
+    print(f"\n  long-format results: {destination}")
+    print(f"  summary:             {config.paths.results_dir / 'ocr_summary.csv'}")
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -599,6 +686,7 @@ _COMMANDS = {
     "hash-data": command_hash_data,
     "check-data": command_check_data,
     "llm-check": command_llm_check,
+    "eval-ocr": command_eval_ocr,
 }
 
 

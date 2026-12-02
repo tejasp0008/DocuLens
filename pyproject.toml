@@ -29,7 +29,15 @@ dev = ["pytest>=8.0", "ruff>=0.5"]
 # core install stays light and `make all` keeps reproducing v1 without them.
 # `ml` and `agent` are deliberately empty: the model stack is chosen in the
 # sessions that need it (see PLAN.md), not pinned ahead of that decision.
-ml = []
+ml = [
+  # Verified on macOS 26 arm64 (Apple M5) on 2026-12-03. The opencv pins are
+  # load-bearing: paddleocr pulls opencv variants that install over the same
+  # `cv2` module, and a different cv2 build would change the v1 DIP results.
+  "paddleocr==2.10.0",
+  "paddlepaddle==3.3.1",
+  "opencv-python-headless==5.0.0.93",
+  "opencv-contrib-python==5.0.0.93",
+]
 agent = []
 demo = ["flask>=3.0"]
 

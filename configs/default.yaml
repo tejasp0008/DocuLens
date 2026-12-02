@@ -290,11 +290,22 @@ pipelines:
       params: {block_size: 31, c: 15}
 
 ocr:
+  # tesseract | paddleocr. paddleocr needs the optional `ml` extra; the v1
+  # pipeline and every v1 number come from tesseract and are unaffected by
+  # anything here. Compare engines with: doculens eval-ocr
   engine: tesseract
   tesseract:
     lang: eng
     config: "--oem 3 --psm 6"
     timeout_s: 60
+
+  # Optional second engine, used by `doculens eval-ocr`. PaddleOCR detects and
+  # recognises whole lines rather than words, so its boxes are line-level and
+  # OCRResult.granularity says so. It is ~19x slower than tesseract on this
+  # corpus and already saturates every core, so it is not a drop-in default.
+  paddle:
+    lang: en
+    use_angle_cls: false
 
 segmentation:
   # Connected-component field-region extraction (diagnostic only; not part of

@@ -24,21 +24,52 @@ from doculens.eval.runner import (
     summarise_by_level,
     summarise_overall,
 )
-from doculens.ocr.base import OCREngine
+from doculens.ocr.base import OCREngine, OCRResult, WordBox
 
 GROUND_TRUTH = "Policy Number: POL-1\nCity: Pune"
 
 
 @dataclass(frozen=True)
 class StubEngine:
-    """An OCR engine that returns a fixed string, ignoring the image."""
+    """An OCR engine that returns a fixed string, ignoring the image.
+
+    Implements the widened interface the same way a real engine does: `read`
+    is a thin wrapper over `read_detailed`, so the stub cannot drift away from
+    the contract it is standing in for.
+    """
 
     text: str
     name: str = "stub"
+    confidence: float = 90.0
 
     def read(self, image: np.ndarray) -> str:
+        return self.read_detailed(image, include_words=False).text
+
+    def read_detailed(self, image: np.ndarray, include_words: bool = True) -> OCRResult:
         assert isinstance(image, np.ndarray)
-        return self.text
+        words = ()
+        if include_words:
+            words = tuple(
+                WordBox(
+                    text=word,
+                    confidence=self.confidence,
+                    left=index * 10,
+                    top=0,
+                    width=9,
+                    height=8,
+                )
+                for index, word in enumerate(self.text.split())
+            )
+        return OCRResult(
+            text=self.text,
+            mean_confidence=self.confidence if words else None,
+            words=words,
+            engine=self.name,
+            engine_version=self.version(),
+        )
+
+    def version(self) -> str:
+        return "stub-1"
 
 
 @pytest.fixture

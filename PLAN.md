@@ -91,7 +91,16 @@ Closed in Session 2b (2026-12-02):
 - [x] **Structured-output mode for `openai/gpt-oss-20b` — measured, not
   assumed.** See the Session 2b decision note below for the numbers.
 
-## Session 3 — Learned vision
+## Session 3a — OCR (done)
+
+- [x] `OCREngine` widened with `read_detailed(img, include_words=True) -> OCRResult` carrying text, mean confidence, and per-entry boxes with confidence; `read` is a thin wrapper and every v1 caller and test still works
+- [x] Tesseract confidence filled from `image_to_data`; v1 CER verified unchanged to 1e-9
+- [x] Second engine registered in config and selected through `ocr/registry.py`: **PaddleOCR**
+- [x] Both engines compared raw and preprocessed, in the same long format, on the test split, with CER, WER, per-field accuracy and runtime, every row labelled with engine and version
+- [x] `docs/EXTENDING.md` §2 and §7 updated; §7's "word-level confidences and geometry" item closed
+- [x] CLI `eval-ocr`, `make eval-ocr`; new tests for the interface and the harness
+
+## Session 3 — Learned vision (classifier; not started)
 
 - [ ] Document classifier behind a Protocol, chosen by config; trained on train, selected on val, reported on test only
 - [ ] A trivial baseline (majority class) reported beside it, so the gain is attributable
@@ -195,6 +204,60 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 3a — 2026-12-03
+
+**Delivered.** The widened `OCREngine`, a PaddleOCR implementation behind it,
+and `eval-ocr`. 39 new tests, 364 total.
+
+- **Hardware this was built and measured on:** Apple M5, 10 cores, 17.2 GB RAM,
+  8-core GPU (Metal 4), macOS 26.7.3 arm64. No CUDA, so no GPU path for
+  PaddlePaddle, which has no Metal backend. Every timing below is CPU.
+- **PaddleOCR was chosen and installed on the first try**, so EasyOCR was not
+  needed. Two things had to be held for it to count as installing *cleanly*:
+  - it would have downgraded `pyyaml` 6.0.3 to 6.0.2, a v1 pin;
+  - it pulls `opencv-python-headless` and `opencv-contrib-python`, which
+    install over the **same `cv2` module** as v1's pinned `opencv-python`. An
+    unconstrained install would have replaced cv2 5.0.0.93 with 5.1.0.95, and
+    a different cv2 build can move the DIP results — exactly the silent
+    regression `make all` is supposed to be protected from.
+  Both are pinned in the `ml` extra. `requirements.txt` is untouched.
+- **`read` stays one Tesseract pass.** `read_detailed` takes
+  `include_words=True`; the wrapper passes `False`. Without that flag every v1
+  call would pay for a second `image_to_data` pass whose output it discards.
+  Measured: `read` 608 ms, `read_detailed` 1115 ms on a corpus page.
+- **The transcript is never rebuilt from word boxes**, which was the tempting
+  way to make `read_detailed` the single source. Tesseract's layout analysis
+  puts line breaks into the `image_to_string` form that the word table cannot
+  reproduce, and every CER in `results/` was computed against that form.
+  Verified after the change: committed CER reproduces to 1e-9.
+- **PaddleOCR reports lines, not words**, so `OCRResult.granularity` records
+  which an engine produced. Splitting a line box into per-word boxes to look
+  uniform would be inventing coordinates the model never produced.
+- **Confidence is rescaled to 0-100 inside the engine** (Paddle reports 0-1),
+  so a threshold configured once means the same thing for either engine.
+- **PaddleOCR is ~19x slower here and does not parallelise.** 6.8 s/page
+  against Tesseract's 0.36 s, and measured at 1 and 3 worker threads it stayed
+  at 6.8 s/page because it already saturates the cores. That is why `eval-ocr`
+  takes `--docs` and prints its sample size with every table.
+- **The comparison writes `results/ocr_long.csv`, not v1's
+  `results_long.csv`.** Same long format, extra engine columns; a separate file
+  because `results_long.csv` is a committed artefact `make all` must reproduce
+  byte for byte, and appending another engine's rows would make that claim
+  untestable.
+- **Field accuracy is reported alongside CER**, defined as: of the ground-truth
+  field values printed on the page, how many survive into the transcript. It is
+  explicitly *not* extraction accuracy — there is no extractor yet — but it is
+  the upper bound on one, and a fairer engine comparison than CER alone, which
+  weights every character equally when a claim turns on a few identifiers.
+- **Two bugs the new tests found:** `build_ocr_methods(engines=[])` silently
+  meant "every engine" because an empty list is falsy; and the first interface
+  tests were vacuous, asserting word boxes against `tiny_page`, which is drawn
+  rectangles that Tesseract correctly reads as nothing.
+- **Still outstanding at commit time:** the comparison run over 6 test-split
+  documents x 16 conditions x 4 methods was still executing. No comparison
+  numbers are recorded here or anywhere else yet, and none are claimed. They
+  go in when the run lands.
 
 ### Session 2b — 2026-12-02
 

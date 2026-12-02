@@ -27,6 +27,13 @@ from doculens.dip.registry import build_pipeline
 logger = logging.getLogger(__name__)
 
 BASELINE_METHOD = "baseline_raw"
+
+OCR_ENGINES = ("tesseract", "paddleocr")
+"""OCR engines this version implements.
+
+``paddleocr`` needs the optional ``ml`` extra; selecting it without that
+installed fails at engine construction with an install hint, not here, so that
+a config naming it still loads for inspection."""
 """Reserved method name meaning "OCR the image with no preprocessing"."""
 
 REQUIRED_SEVERITY_LEVELS = (1, 2, 3)
@@ -290,11 +297,25 @@ class TesseractConfig:
 
 
 @dataclass(frozen=True)
+class PaddleConfig:
+    """Settings for the optional PaddleOCR engine.
+
+    Attributes:
+        lang: Recognition language code.
+        use_angle_cls: Whether to run the text-direction classifier.
+    """
+
+    lang: str
+    use_angle_cls: bool
+
+
+@dataclass(frozen=True)
 class OcrConfig:
     """OCR engine selection and engine-specific settings."""
 
     engine: str
     tesseract: TesseractConfig
+    paddle: PaddleConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -592,12 +613,17 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
 
     ocr_raw = _require_mapping(_require_key(raw, "ocr", "<top level>"), "ocr")
     tess_raw = _require_mapping(_require_key(ocr_raw, "tesseract", "ocr"), "ocr.tesseract")
+    paddle_raw = _require_mapping(ocr_raw.get("paddle") or {}, "ocr.paddle")
     ocr = OcrConfig(
         engine=str(_require_key(ocr_raw, "engine", "ocr")),
         tesseract=TesseractConfig(
             lang=str(_require_key(tess_raw, "lang", "ocr.tesseract")),
             config=str(_require_key(tess_raw, "config", "ocr.tesseract")),
             timeout_s=int(_require_key(tess_raw, "timeout_s", "ocr.tesseract")),
+        ),
+        paddle=PaddleConfig(
+            lang=str(paddle_raw.get("lang", "en")),
+            use_angle_cls=bool(paddle_raw.get("use_angle_cls", False)),
         ),
     )
 
@@ -838,8 +864,8 @@ def _validate(config: Config) -> None:
             f"eval.report.stage_sample_degradation "
             f"{config.eval.report.stage_sample_degradation!r} is not a configured degradation"
         )
-    if config.ocr.engine != "tesseract":
+    if config.ocr.engine not in OCR_ENGINES:
         raise ConfigError(
-            f"ocr.engine {config.ocr.engine!r} is not implemented; only 'tesseract' is "
-            "available in this version (see docs/EXTENDING.md to add an engine)"
+            f"ocr.engine {config.ocr.engine!r} is not implemented; available engines are "
+            f"{list(OCR_ENGINES)} (see docs/EXTENDING.md to add one)"
         )
