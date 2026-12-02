@@ -252,3 +252,15 @@ class BundleVerdict(BaseModel):
     def cited_rule_ids(self) -> tuple[str, ...]:
         """Return the sorted unique clause ids this verdict relies on."""
         return tuple(sorted(set(self.rule_ids)))
+
+    @property
+    def all_rule_ids(self) -> tuple[str, ...]:
+        """Return every clause id that fired, sorted.
+
+        Wider than :attr:`cited_rule_ids`, which is only the subset whose
+        outcome matched the resolved decision. The two differ when rules of
+        different severities fire on the same bundle: an expired policy asking
+        to reject and a name mismatch asking to escalate both appear here,
+        while only the escalation justifies the decision.
+        """
+        return tuple(sorted({hit.rule_id for hit in self.hits}))

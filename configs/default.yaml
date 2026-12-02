@@ -89,7 +89,10 @@ degradations:
 # Labelled claim bundles for the decision engine. Independent of the v1 corpus
 # above: `data.doc_types` is untouched, so `make all` still reproduces v1.
 bundles:
-  n_bundles: 60
+  # Bundles are assigned round-robin over the scenario registry, so the 16
+  # scenarios stay equally represented at any count; a count not divisible by
+  # 16 gives the remainder to the scenarios declared first.
+  n_bundles: 300
   # Fraction of bundles whose pages are degraded, using the same degradation
   # registry as v1. One degradation per bundle: one bundle is one capture.
   degraded_share: 0.4

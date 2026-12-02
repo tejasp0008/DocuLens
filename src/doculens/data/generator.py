@@ -72,6 +72,17 @@ _PAYMENT_MODES = ("NEFT", "RTGS", "UPI", "Cheque", "Cashless Settlement")
 # numbers. Records are marked synthetic in their metadata, never on the page.
 _FICTIONAL_TAX_AUTHORITY = "BHARAT TAXPAYER IDENTITY AUTHORITY (FICTIONAL)"
 _FICTIONAL_TRANSPORT_AUTHORITY = "REGIONAL TRANSPORT AUTHORITY (FICTIONAL)"
+
+SPECIMEN_MARK = "SPECIMEN - SYNTHETIC RECORD, NOT A VALID IDENTITY DOCUMENT"
+"""Visible marker carried by every identity layout.
+
+It is rendered as an ordinary line, which means it is also part of the
+ground-truth text. That is deliberate: a mark burned into the image but absent
+from the reference text would be read by OCR and scored as inserted
+characters, inflating CER for reasons that have nothing to do with the
+pipeline. Being a normal line, it costs nothing in CER and still appears on
+every page.
+"""
 _SURVEY_STATUSES = ("Surveyed - Approved", "Surveyed - Partially Approved", "Pending Survey")
 
 _GST_RATE_PERCENT = 9.0
@@ -435,6 +446,7 @@ def _pan_card_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     return [
         _title(_FICTIONAL_TAX_AUTHORITY),
         _title("TAXPAYER IDENTITY RECORD"),
+        _section(SPECIMEN_MARK),
         _blank(),
         _section("ACCOUNT DETAILS"),
         _field("account_number", "Account Number", account),
@@ -482,6 +494,7 @@ def _driving_licence_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     return [
         _title(f"{_FICTIONAL_TRANSPORT_AUTHORITY} - {state}"),
         _title("DRIVING LICENCE RECORD"),
+        _section(SPECIMEN_MARK),
         _blank(),
         _section("LICENCE DETAILS"),
         _field(

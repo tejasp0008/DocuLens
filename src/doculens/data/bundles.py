@@ -37,7 +37,7 @@ from doculens.config import BundlesConfig, Config
 from doculens.data.corpus import derive_variant_rng
 from doculens.data.degradations import apply_degradation
 from doculens.data.generator import generate_document
-from doculens.rules.checks import parse_inr
+from doculens.rules.checks import decisive_claim_amount
 from doculens.rules.models import (
     DATE_FORMAT,
     ClaimBundle,
@@ -56,6 +56,8 @@ MANIFEST_COLUMNS = (
     "split",
     "expected_decision",
     "expected_rule_ids",
+    "expected_deciding_rule_ids",
+    "n_rules",
     "n_docs",
     "doc_kinds",
     "degradation",
@@ -85,8 +87,13 @@ class BuiltBundle:
         texts: ``doc_id -> ground-truth text``.
         scenario: Name of the scenario that built it.
         expected_decision: The decision the engine must reach.
-        expected_rule_ids: Clause ids that must justify that decision. Empty
-            for an ACCEPT, where no rule should fire at all.
+        expected_rule_ids: Every clause id expected to fire, including rules
+            whose outcome the precedence order did not act on. Empty for an
+            ACCEPT, where no rule should fire at all.
+        expected_deciding_rule_ids: The subset of ``expected_rule_ids`` whose
+            outcome equals ``expected_decision`` -- the ids that actually
+            justify it. Differs from ``expected_rule_ids`` only when rules of
+            different severities fire together.
         degradation: Degradation applied to the images, ``none`` if clean.
         level: Severity of that degradation, 0 if clean.
     """
@@ -97,8 +104,14 @@ class BuiltBundle:
     scenario: str
     expected_decision: Decision
     expected_rule_ids: tuple[str, ...]
+    expected_deciding_rule_ids: tuple[str, ...] = ()
     degradation: str = "none"
     level: int = 0
+
+    def __post_init__(self) -> None:
+        """Default the deciding ids to every firing id for single-rule cases."""
+        if not self.expected_deciding_rule_ids:
+            object.__setattr__(self, "expected_deciding_rule_ids", self.expected_rule_ids)
 
 
 def derive_bundle_seed(global_seed: int, bundle_id: str) -> int:
@@ -270,14 +283,13 @@ def _assemble(
         images[record.doc_id] = image
         texts[record.doc_id] = text
 
-    amounts = [
-        value
-        for record in records
-        for key in ("total_amount", "claim_amount", "total_estimate")
-        if (raw := record.get(key)) and (value := parse_inr(raw)) is not None
-    ]
-    largest = max(amounts) if amounts else 100_000.0
-    sum_insured = round(largest * sum_insured_multiplier, 2)
+    # Use the same definition the limit rule uses, not the largest amount on
+    # any document. A claim form stating more than the invoice would otherwise
+    # let this build a bundle it believes breaches the limit while the rule,
+    # which reads the invoice, disagrees.
+    decisive = decisive_claim_amount(records)
+    basis = decisive[2] if decisive is not None else 100_000.0
+    sum_insured = round(basis * sum_insured_multiplier, 2)
 
     bundle = ClaimBundle(
         bundle_id=draft.bundle_id,
@@ -504,6 +516,138 @@ def _scenario_name_reordered(draft: _Draft) -> BuiltBundle:
     return BuiltBundle(bundle, images, texts, "name_reordered", Decision.ACCEPT, ())
 
 
+# --------------------------------------------------------------------------
+# Multi-rule scenarios. Two defects at once, which is what makes the precedence
+# order observable: a bundle can be both rejectable and unresolvable, and the
+# engine must prefer the human. The label carries every firing id as well as
+# the subset that justifies the resolved decision.
+# --------------------------------------------------------------------------
+
+
+def _scenario_expired_and_name_mismatch(draft: _Draft) -> BuiltBundle:
+    """Cover had ended *and* the identity document names someone else.
+
+    POL-008 asks to reject, KYC-004 asks to escalate. Escalation wins: the
+    claimant may not be the person entitled to claim at all, so rejecting on
+    the expiry would be deciding the wrong question.
+    """
+    given = draft.rng.choice(("Pranav", "Sneha", "Yash"))
+    family = draft.rng.choice(("Kulkarni", "Menon"))
+    ended = draft.accident_date - timedelta(days=draft.rng.randint(5, 90))
+    bundle, images, texts = _assemble(
+        draft,
+        [
+            (DocumentKind.CLAIM_FORM, _claim_form_overrides(draft)),
+            (DocumentKind.INVOICE, _invoice_overrides(draft)),
+            (draft.rng.choice(_IDENTITY_KINDS), _identity_overrides(draft, f"{given} {family}")),
+        ],
+        sum_insured_multiplier=draft.rng.uniform(1.6, 4.0),
+        policy_start=ended - timedelta(days=_POLICY_DAYS),
+        policy_end=ended,
+    )
+    return BuiltBundle(
+        bundle,
+        images,
+        texts,
+        "expired_and_name_mismatch",
+        Decision.ESCALATE,
+        ("KYC-004", "POL-008"),
+        expected_deciding_rule_ids=("KYC-004",),
+    )
+
+
+def _scenario_above_limit_and_duplicate(draft: _Draft) -> BuiltBundle:
+    """The claim exceeds the limit *and* repeats a claim number.
+
+    POL-017 asks to reject, POL-029 asks to escalate. The repeat may be a
+    corrected resubmission of the same loss, so the amount question cannot be
+    settled until a human establishes which claim this is.
+    """
+    bundle, images, texts = _assemble(
+        draft,
+        [
+            (DocumentKind.CLAIM_FORM, _claim_form_overrides(draft)),
+            (DocumentKind.INVOICE, _invoice_overrides(draft)),
+        ],
+        sum_insured_multiplier=draft.rng.uniform(0.25, 0.80),
+    )
+    return BuiltBundle(
+        bundle,
+        images,
+        texts,
+        "above_limit_and_duplicate",
+        Decision.ESCALATE,
+        ("POL-017", "POL-029"),
+        expected_deciding_rule_ids=("POL-029",),
+    )
+
+
+def _scenario_unreadable_and_expired(draft: _Draft) -> BuiltBundle:
+    """A page is illegible *and* the policy had expired.
+
+    The expiry is read from the policy master, not from the unreadable page, so
+    POL-008 still fires. KYC-012 outranks it: a bundle whose paperwork cannot be
+    read has not been shown to be rejectable on its contents.
+    """
+    ended = draft.accident_date - timedelta(days=draft.rng.randint(5, 90))
+    bundle, images, texts = _assemble(
+        draft,
+        [
+            (DocumentKind.CLAIM_FORM, _claim_form_overrides(draft)),
+            (DocumentKind.INVOICE, _invoice_overrides(draft)),
+        ],
+        sum_insured_multiplier=draft.rng.uniform(1.6, 4.0),
+        policy_start=ended - timedelta(days=_POLICY_DAYS),
+        policy_end=ended,
+        unreadable_doc_index=1,
+    )
+    return BuiltBundle(
+        bundle,
+        images,
+        texts,
+        "unreadable_and_expired",
+        Decision.ESCALATE,
+        ("KYC-012", "POL-008"),
+        expected_deciding_rule_ids=("KYC-012",),
+        degradation="lowlight",
+        level=3,
+    )
+
+
+def _scenario_expired_and_invoice_before_start(draft: _Draft) -> BuiltBundle:
+    """Two rejections at once, so a REJECT can carry more than one citation.
+
+    Both POL-008 and POL-011 ask to reject, so the decision is REJECT and both
+    ids justify it. Without a case like this, every REJECT in the corpus would
+    cite exactly one clause and a bug that drops extra citations would pass
+    unnoticed.
+    """
+    ended = draft.accident_date - timedelta(days=draft.rng.randint(5, 60))
+    start = ended - timedelta(days=_POLICY_DAYS)
+    bundle, images, texts = _assemble(
+        draft,
+        [
+            (DocumentKind.CLAIM_FORM, _claim_form_overrides(draft)),
+            (
+                DocumentKind.INVOICE,
+                _invoice_overrides(draft, invoice_date=start - timedelta(days=30)),
+            ),
+        ],
+        sum_insured_multiplier=draft.rng.uniform(1.6, 4.0),
+        policy_start=start,
+        policy_end=ended,
+    )
+    return BuiltBundle(
+        bundle,
+        images,
+        texts,
+        "expired_and_invoice_before_start",
+        Decision.REJECT,
+        ("POL-008", "POL-011"),
+        expected_deciding_rule_ids=("POL-008", "POL-011"),
+    )
+
+
 SCENARIO_REGISTRY: dict[str, Callable[[_Draft], BuiltBundle]] = {
     "clean": _scenario_clean,
     "missing_document": _scenario_missing_document,
@@ -517,8 +661,16 @@ SCENARIO_REGISTRY: dict[str, Callable[[_Draft], BuiltBundle]] = {
     "expiry_same_day": _scenario_expiry_same_day,
     "invoice_on_start_date": _scenario_invoice_on_start_date,
     "name_reordered": _scenario_name_reordered,
+    "expired_and_name_mismatch": _scenario_expired_and_name_mismatch,
+    "above_limit_and_duplicate": _scenario_above_limit_and_duplicate,
+    "unreadable_and_expired": _scenario_unreadable_and_expired,
+    "expired_and_invoice_before_start": _scenario_expired_and_invoice_before_start,
 }
-"""Scenario name to builder. Rule-exercising scenarios first, then boundaries."""
+"""Scenario name to builder.
+
+Ordered: single-rule scenarios, then boundary near misses, then multi-rule
+scenarios. Bundles are assigned round-robin over this order, so the order
+fixes which scenarios get the remainder when the count is not divisible."""
 
 
 def available_scenarios() -> list[str]:
@@ -680,11 +832,14 @@ def generate_bundles(
     for bundle_id, scenario, split in iterator:  # type: ignore[assignment]
         built = build_bundle(bundle_id, scenario, config)
         claim_number = built.bundle.claim_number
-        if scenario == "duplicate_claim" and register:
-            # Reuse a number already on the register: that is the defect.
+        # Keyed on the rule rather than the scenario name, so every scenario
+        # that expects POL-029 -- including the multi-rule ones -- gets a
+        # number that is genuinely already on the register.
+        expects_duplicate = "POL-029" in built.expected_rule_ids
+        if expects_duplicate and register:
             claim_number = register[0]
         bundle = built.bundle.model_copy(update={"split": split, "claim_number": claim_number})
-        if scenario != "duplicate_claim":
+        if not expects_duplicate:
             register.append(claim_number)
 
         degradation, level = _degradation_for(bundle_id, built, config)
@@ -729,6 +884,7 @@ def generate_bundles(
                     "scenario": built.scenario,
                     "expected_decision": built.expected_decision.value,
                     "expected_rule_ids": list(built.expected_rule_ids),
+                    "expected_deciding_rule_ids": list(built.expected_deciding_rule_ids),
                     "bundle": bundle.model_dump(mode="json"),
                 },
                 indent=2,
@@ -744,6 +900,8 @@ def generate_bundles(
                 "split": split,
                 "expected_decision": built.expected_decision.value,
                 "expected_rule_ids": ";".join(built.expected_rule_ids),
+                "expected_deciding_rule_ids": ";".join(built.expected_deciding_rule_ids),
+                "n_rules": len(built.expected_rule_ids),
                 "n_docs": len(bundle.documents),
                 "doc_kinds": ";".join(d.kind.value for d in bundle.documents),
                 "degradation": degradation,
@@ -769,14 +927,33 @@ def generate_bundles(
     return manifest
 
 
-def load_bundle(directory: Path) -> tuple[ClaimBundle, Decision, tuple[str, ...], str]:
+@dataclass(frozen=True)
+class LoadedBundle:
+    """A bundle read back from disk together with its label.
+
+    Attributes:
+        bundle: The validated bundle.
+        expected_decision: The decision the engine must reach.
+        expected_rule_ids: Every clause id expected to fire.
+        expected_deciding_rule_ids: The ids that justify the decision.
+        scenario: Name of the scenario that built it.
+    """
+
+    bundle: ClaimBundle
+    expected_decision: Decision
+    expected_rule_ids: tuple[str, ...]
+    expected_deciding_rule_ids: tuple[str, ...]
+    scenario: str
+
+
+def load_bundle(directory: Path) -> LoadedBundle:
     """Load a written bundle and its label back from disk.
 
     Args:
         directory: The bundle directory holding ``bundle.json``.
 
     Returns:
-        ``(bundle, expected_decision, expected_rule_ids, scenario)``.
+        The bundle and its label.
 
     Raises:
         BundleError: If the bundle file is missing.
@@ -785,11 +962,13 @@ def load_bundle(directory: Path) -> tuple[ClaimBundle, Decision, tuple[str, ...]
     if not path.is_file():
         raise BundleError(f"no bundle.json in {directory}")
     payload = json.loads(path.read_text(encoding="utf-8"))
-    return (
-        ClaimBundle.model_validate(payload["bundle"]),
-        Decision(payload["expected_decision"]),
-        tuple(payload["expected_rule_ids"]),
-        str(payload["scenario"]),
+    expected_ids = tuple(payload["expected_rule_ids"])
+    return LoadedBundle(
+        bundle=ClaimBundle.model_validate(payload["bundle"]),
+        expected_decision=Decision(payload["expected_decision"]),
+        expected_rule_ids=expected_ids,
+        expected_deciding_rule_ids=tuple(payload.get("expected_deciding_rule_ids") or expected_ids),
+        scenario=str(payload["scenario"]),
     )
 
 

@@ -7,6 +7,9 @@ data/*
 # The clause corpus is authored content, not generated output: a decision
 # cites a clause id, so the text behind that id must be version-controlled.
 !data/corpus/
+# The hash manifest is the only record of what the generated data should be,
+# so it is tracked even though the data it describes is not.
+!data/hashes.csv
 outputs/*
 !outputs/.gitkeep
 

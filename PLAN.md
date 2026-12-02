@@ -30,6 +30,14 @@ notes*, commit, stop.
 - [x] Train/val/test split fixed and recorded before any tuning; each bundle in exactly one split, every scenario present in all three
 - [x] Tests cover generation determinism and manifest schema, offline; v1 reproduction verified
 
+## Session 1b — Data hardening
+
+- [x] Bundle count configurable, default 300, scenarios equally represented and all three splits populated per scenario
+- [x] ACCEPT held between 25% and 40% of the corpus, asserted by a test
+- [x] Multi-rule scenarios labelled with every firing rule id and the deciding subset; precedence pinned by tests and documented in `configs/rules.yaml`
+- [x] SHA-256 manifest of generated data, `check-data` wired into `make all`, fast tests that fail with an actionable message
+- [x] Identity layouts carry a visible SPECIMEN mark that is also in the ground truth, so CER is undistorted
+
 ## Session 2 — LLM layer
 
 - [ ] `LLMClient` Protocol with a config-selected implementation; `MockLLM` is the default in tests
@@ -61,6 +69,7 @@ notes*, commit, stop.
 - [ ] Retrieval quality measured (recall@k and MRR) on the labelled scenarios; numbers written to `results/`
 - [ ] Index build reproducible and cached; no network at test time
 - [ ] Retrieved text treated as untrusted data, with a prompt-injection fixture proving it cannot redirect tool use
+- [ ] **The retrieval eval set must cover all corpus clauses, not only the rule ids.** Seven of the 52 clauses are referenced by rules; an eval built from those alone would measure retrieval over 13% of the corpus and report it as retrieval quality. Exclusions, waiting periods and the unreferenced identity clauses are exactly the passages a claim question is most likely to need and the ones no rule will ever point at.
 
 ## Session 6 — MCP server
 
@@ -85,6 +94,7 @@ notes*, commit, stop.
 - [ ] Long-format results and a generated report, through the same reporting path as v1
 - [ ] Ablations: no-RAG, no-DIP, no-classifier, so each subsystem's contribution is attributable
 - [ ] v1 numbers re-reproduced unchanged in the same run
+- [ ] **The rule engine must be evaluated on extracted fields, not ground-truth fields.** Session 1b checks the engine against bundles built from exact field values, which measures the rules and nothing else. End-to-end accuracy is a different number: it includes OCR and extraction error, so a name that extracts as `DlYA SARAF` fires KYC-004 and a misread amount can flip POL-017. Report both, and treat the gap between them as the cost of the perception stack rather than folding it into the rules' score.
 
 ## Session 9 — Packaging and demo
 
@@ -121,6 +131,54 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 1b — 2026-12-02
+
+**Delivered.** 300-bundle default, four multi-rule scenarios, a SHA-256
+integrity manifest with a `make all` check, a visible SPECIMEN mark on identity
+layouts. 231 tests.
+
+- **Correction to the Session 1 summary.** It claimed both that the identity
+  records were "clearly marked (FICTIONAL)" and that "nothing is stamped on the
+  page". The first was true -- `FICTIONAL` is rendered inside the invented
+  authority name and is in the ground truth -- and the second was wrong as
+  written: what was actually removed was a *separate* notice field. The two
+  statements were about different things and conflating them was an error.
+  There is now an explicit `SPECIMEN_MARK` line on both identity layouts.
+- **The specimen mark is a normal rendered line, so it is in the ground truth.**
+  A mark burned into the image but absent from the reference text would be read
+  by OCR and scored as inserted characters, inflating CER for reasons that have
+  nothing to do with the pipeline. v1 layouts do not carry it, and a test
+  asserts they do not, so v1 ground truth is untouched.
+- **Labels now carry two sets of rule ids.** `expected_rule_ids` is every rule
+  that fires; `expected_deciding_rule_ids` is the subset whose outcome matched
+  the resolved decision. `BundleVerdict` mirrors this with `all_rule_ids` and
+  `rule_ids`. They differ only when severities mix, which is exactly the case
+  the multi-rule scenarios create.
+- **A real bug fell out of the multi-rule work.** `above_limit_and_duplicate`
+  failed on 4 of 18 bundles: the generator set the sum insured from the largest
+  amount on *any* document, while the rule compares against the *invoice*
+  total. A claim form stating more than the invoice let the generator build a
+  bundle it believed breached the limit that the rule correctly disagreed with.
+  Fixed by extracting `decisive_claim_amount` so the generator and the rule
+  share one definition. The single-rule `amount_above_limit` scenario had the
+  same latent bug and had been passing by luck of the draw.
+- **Absence is not corruption.** `check-data` fails on changed files and
+  generator drift, and only warns on files that are recorded but absent.
+  Otherwise `make all` would fail on a fresh clone for anyone who wants the v1
+  pipeline and never generates bundles, which would breach the first rule in
+  CLAUDE.md. `--strict` fails on absence too.
+- **`data/hashes.csv` is tracked**, like `data/corpus/`. It is the only record
+  of what the generated corpus is supposed to be; without it the drift found in
+  Session 1 is invisible again.
+- **Realised split is 48/21/31, not the configured 50/20/30**, and ACCEPT is
+  31.7%. With 16 scenarios stratified across ~19 bundles each, the configured
+  fractions are not exactly reachable; they remain a target. The ACCEPT band is
+  enforced by a test rather than assumed.
+- **Not done, deliberately:** the rule engine still runs on ground-truth
+  fields. Evaluating it on *extracted* fields is Session 8 work and is now
+  noted there, because conflating rule accuracy with perception accuracy would
+  make both unreadable.
 
 ### Session 1 — 2026-12-02
 

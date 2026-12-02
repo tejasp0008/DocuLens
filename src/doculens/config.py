@@ -72,6 +72,15 @@ class Paths:
         return self.data_dir / "manifest_bundles.csv"
 
     @property
+    def hash_manifest(self) -> Path:
+        """CSV of SHA-256 hashes for every generated data file.
+
+        Tracked in git even though the data it describes is not: it is the only
+        record of what the generated corpus is supposed to be.
+        """
+        return self.data_dir / "hashes.csv"
+
+    @property
     def corpus_dir(self) -> Path:
         """Directory holding the authored policy and KYC clause corpus."""
         return self.data_dir / "corpus"

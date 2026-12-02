@@ -18,7 +18,7 @@ PORT        ?= 8000
 CHROME      ?= /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data generate degrade run ablate report paper demo test lint format all clean clean-results
+.PHONY: help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data clean clean-results
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -65,8 +65,23 @@ paper: ## Build the four-page IEEE write-up at paper/DocuLens_IEEE.pdf
 	    --print-to-pdf=DocuLens_IEEE.pdf --virtual-time-budget=10000 paper.html
 	@echo "wrote paper/DocuLens_IEEE.pdf"
 
+bundles: ## Generate labelled claim bundles and check them against the rules
+	$(DOCULENS) -c $(CONFIG) generate-bundles --check
+
+corpus: ## Index the policy and KYC clause corpus
+	$(DOCULENS) -c $(CONFIG) build-corpus-manifest
+
+hash-data: ## Re-record SHA-256 hashes of all generated data (intentional changes)
+	$(DOCULENS) -c $(CONFIG) hash-data
+
+check-data: ## Verify generated data against its recorded hashes
+	$(DOCULENS) -c $(CONFIG) check-data
+
 all: ## Full reproduction: data, evaluation, ablation, failures and report
 	$(DOCULENS) -c $(CONFIG) all $(JOBS_FLAG)
+	@echo
+	@echo "Verifying generated data against data/hashes.csv ..."
+	$(DOCULENS) -c $(CONFIG) check-data
 
 demo: ## Serve the live demo UI at http://127.0.0.1:$(PORT)
 	@$(PYTHON) -c "import flask" 2>/dev/null || $(PIP) install flask

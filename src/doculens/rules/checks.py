@@ -15,11 +15,17 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 
-from doculens.rules.models import DATE_FORMAT, ClaimBundle, DocumentKind, Evidence
+from doculens.rules.models import (
+    DATE_FORMAT,
+    ClaimBundle,
+    DocumentKind,
+    DocumentRecord,
+    Evidence,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -155,14 +161,23 @@ def _require(params: Mapping[str, Any], key: str, check: str) -> Any:
     return params[key]
 
 
-def _claim_amount(bundle: ClaimBundle) -> tuple[str, str, float] | None:
-    """Return the amount being claimed, preferring the invoice total.
+def decisive_claim_amount(
+    documents: Sequence[DocumentRecord],
+) -> tuple[str, str, float] | None:
+    """Return the amount a limit check must be judged against.
 
-    The invoice total is what the insurer actually pays, so it is authoritative
-    when present; the claim form's stated amount is the fallback.
+    The invoice total is what the insurer actually pays, so it is
+    authoritative when present; the claim form's stated amount and then the
+    estimate are the fallbacks.
+
+    This is public and takes plain documents rather than a bundle because the
+    bundle generator needs the *same* definition when it constructs a
+    limit-breach case. Deriving the sum insured from, say, the largest amount
+    on any document instead lets the generator build a bundle it believes
+    breaches the limit while this check, looking at the invoice, disagrees.
 
     Args:
-        bundle: The bundle to inspect.
+        documents: The documents to inspect.
 
     Returns:
         ``(doc_id, field, amount)``, or ``None`` if no amount is present.
@@ -172,7 +187,9 @@ def _claim_amount(bundle: ClaimBundle) -> tuple[str, str, float] | None:
         (DocumentKind.CLAIM_FORM, "claim_amount"),
         (DocumentKind.REPAIR_ESTIMATE, "total_estimate"),
     ):
-        for document in bundle.of_kind(kind):
+        for document in documents:
+            if document.kind is not kind:
+                continue
             raw = document.get(key)
             if raw is None:
                 continue
@@ -257,7 +274,7 @@ def amount_above_limit(bundle: ClaimBundle, params: Mapping[str, Any]) -> CheckR
         Evidence naming the amount and the limit, or ``None`` if within limit
         or if no amount could be read.
     """
-    found = _claim_amount(bundle)
+    found = decisive_claim_amount(bundle.documents)
     if found is None:
         return None
     doc_id, field, amount = found

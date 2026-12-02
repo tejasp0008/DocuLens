@@ -200,6 +200,82 @@ def test_escalate_outranks_reject(engine):
     assert "POL-008" in {hit.rule_id for hit in verdict.hits}
 
 
+def test_expired_plus_name_mismatch_escalates_citing_only_the_mismatch(engine):
+    """POL-008 asks to reject, KYC-004 asks to escalate: escalation wins.
+
+    The claimant may not be the person entitled to claim at all, so rejecting
+    on the expiry would be deciding the wrong question.
+    """
+    verdict = engine.evaluate(
+        _bundle(
+            [_claim_form(), _invoice(name="Pranav Kulkarni")],
+            start=date(2024, 1, 1),
+            end=date(2024, 12, 31),
+        )
+    )
+    assert verdict.decision is Decision.ESCALATE
+    assert verdict.cited_rule_ids == ("KYC-004",)
+    assert verdict.all_rule_ids == ("KYC-004", "POL-008")
+
+
+def test_above_limit_plus_duplicate_escalates_citing_only_the_duplicate(engine):
+    """POL-017 asks to reject, POL-029 asks to escalate: escalation wins."""
+    verdict = engine.evaluate(
+        _bundle([_claim_form(), _invoice()], sum_insured=50_000.0),
+        seen_claim_numbers=[CLAIM_NUMBER],
+    )
+    assert verdict.decision is Decision.ESCALATE
+    assert verdict.cited_rule_ids == ("POL-029",)
+    assert verdict.all_rule_ids == ("POL-017", "POL-029")
+
+
+def test_unreadable_plus_expired_escalates_citing_only_the_legibility(engine):
+    """The expiry is read from the policy master, so POL-008 still fires."""
+    verdict = engine.evaluate(
+        _bundle(
+            [_claim_form(), _invoice(readable=False)],
+            start=date(2024, 1, 1),
+            end=date(2024, 12, 31),
+        )
+    )
+    assert verdict.decision is Decision.ESCALATE
+    assert verdict.cited_rule_ids == ("KYC-012",)
+    assert verdict.all_rule_ids == ("KYC-012", "POL-008")
+
+
+def test_two_rejections_both_justify_the_rejection(engine):
+    """Equal severity: every firing rule justifies the decision, so all cite."""
+    verdict = engine.evaluate(
+        _bundle(
+            [_claim_form(), _invoice(invoice_date=date(2023, 5, 1))],
+            start=date(2024, 1, 1),
+            end=date(2024, 12, 31),
+        )
+    )
+    assert verdict.decision is Decision.REJECT
+    assert verdict.cited_rule_ids == ("POL-008", "POL-011")
+    assert verdict.all_rule_ids == ("POL-008", "POL-011")
+
+
+def test_all_rule_ids_is_never_narrower_than_the_citation(engine):
+    bundles = [
+        _bundle([_claim_form(), _invoice()], sum_insured=50_000.0),
+        _bundle(
+            [_claim_form(), _invoice(readable=False)],
+            end=date(2024, 12, 31),
+            start=date(2024, 1, 1),
+        ),
+        _bundle([_claim_form()]),
+    ]
+    for bundle in bundles:
+        verdict = engine.evaluate(bundle)
+        assert set(verdict.cited_rule_ids) <= set(verdict.all_rule_ids)
+
+
+def test_precedence_is_what_the_config_declares(engine):
+    assert [d.value for d in engine.rules.precedence] == ["ESCALATE", "REJECT", "ACCEPT"]
+
+
 def test_every_hit_carries_evidence(engine):
     verdict = engine.evaluate(_bundle([_claim_form(), _invoice()], sum_insured=50_000.0))
     assert verdict.hits

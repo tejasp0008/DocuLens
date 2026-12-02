@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from doculens.data.generator import (
+    SPECIMEN_MARK,
     DocLine,
     assign_splits,
     available_doc_types,
@@ -42,8 +43,46 @@ def test_generated_document_has_text_and_fields(config, doc_type):
     assert all(value for value in document.fields.values())
 
 
+V1_DOC_TYPES = ("claim_form", "invoice")
+"""The layouts v1 evaluates. Their guarantees must not be weakened."""
+
+
 def test_every_layout_has_a_declared_field_floor():
     assert set(MIN_FIELDS) == set(available_doc_types())
+
+
+@pytest.mark.parametrize("doc_type", V1_DOC_TYPES)
+def test_v1_layouts_keep_the_original_more_than_ten_field_floor(config, doc_type):
+    """The v1 assertion, preserved exactly for the layouts v1 measures.
+
+    `test_generated_document_has_text_and_fields` now reads its floor from
+    MIN_FIELDS so a compact identity record is not forced to carry filler
+    fields. That relaxation must not reach the v1 layouts, so the original
+    `> 10` is asserted here directly rather than through the table.
+    """
+    assert MIN_FIELDS[doc_type] > 10
+    document = generate_document("doc_001", doc_type, seed=1, data=config.data)
+    assert len(document.fields) > 10
+
+
+@pytest.mark.parametrize("doc_type", ("pan_card", "driving_licence"))
+def test_identity_layouts_carry_a_visible_specimen_mark(config, doc_type):
+    """The mark is a rendered line, so it is in the ground truth too.
+
+    A mark burned into the image but absent from the reference text would be
+    read by OCR and scored as inserted characters, inflating CER for reasons
+    unrelated to the pipeline.
+    """
+    document = generate_document("doc_001", doc_type, seed=1, data=config.data)
+    assert SPECIMEN_MARK in document.text
+    assert "FICTIONAL" in document.text
+
+
+@pytest.mark.parametrize("doc_type", V1_DOC_TYPES)
+def test_v1_layouts_carry_no_specimen_mark(config, doc_type):
+    """v1 ground truth is unchanged, so the mark must not leak into it."""
+    document = generate_document("doc_001", doc_type, seed=1, data=config.data)
+    assert SPECIMEN_MARK not in document.text
 
 
 @pytest.mark.parametrize("doc_type", available_doc_types())

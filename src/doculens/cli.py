@@ -18,6 +18,7 @@ from doculens.config import Config, ConfigError, load_config
 from doculens.data.bundles import claim_number_history, generate_bundles, load_bundle
 from doculens.data.corpus import CorpusError, build_degraded_corpus, select_evaluation_items
 from doculens.data.generator import generate_corpus
+from doculens.data.integrity import IntegrityError, verify, write_hash_manifest
 from doculens.eval.ablation import run_ablation
 from doculens.eval.failures import generate_failure_assets
 from doculens.eval.report import build_report
@@ -97,6 +98,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
+
+    subparsers.add_parser("hash-data", help="record SHA-256 hashes of all generated data")
+
+    check = subparsers.add_parser(
+        "check-data", help="verify generated data against its recorded hashes"
+    )
+    check.add_argument(
+        "--skip-generator",
+        action="store_true",
+        help="only compare hashes; do not regenerate a sample for comparison",
+    )
+    check.add_argument(
+        "--strict",
+        action="store_true",
+        help="also fail when recorded data is absent, not only when it is corrupt",
+    )
 
     everything = subparsers.add_parser(
         "all", help="generate, degrade, run, ablate and report in one go"
@@ -369,9 +386,23 @@ def command_generate_bundles(config: Config, args: argparse.Namespace) -> int:
     print("\n  scenarios")
     for scenario, count in manifest["scenario"].value_counts().sort_index().items():
         print(f"    {scenario:<28s} {count:4d}")
-    splits = manifest["split"].value_counts().sort_index()
+    table = pd.crosstab(manifest["split"], manifest["expected_decision"])
+    for decision in ("ACCEPT", "ESCALATE", "REJECT"):
+        if decision not in table.columns:
+            table[decision] = 0
+    table = table[["ACCEPT", "ESCALATE", "REJECT"]]
+    print("\n  per split")
+    print(f"    {'split':<8s} {'ACCEPT':>8s} {'ESCALATE':>9s} {'REJECT':>8s} {'total':>7s}")
+    for split in sorted(table.index):
+        row = table.loc[split]
+        total = int(row.sum())
+        print(
+            f"    {split:<8s} {int(row['ACCEPT']):8d} {int(row['ESCALATE']):9d} "
+            f"{int(row['REJECT']):8d} {total:7d}"
+        )
+    multi = int((manifest["n_rules"] > 1).sum())
     degraded = int((manifest["degradation"] != "none").sum())
-    print("\n  split sizes: " + ", ".join(f"{k}={v}" for k, v in splits.items()))
+    print(f"\n  multi-rule:  {multi}/{len(manifest)} bundles fire more than one rule")
     print(f"  degraded:    {degraded}/{len(manifest)} bundles")
     print(f"  manifest:    {config.paths.manifest_bundles}")
 
@@ -394,15 +425,22 @@ def _check_bundle_labels(config: Config, manifest: pd.DataFrame) -> None:
     engine = RuleEngine.from_path(config.rules_path)
     disagreements: list[str] = []
     for row in manifest.itertuples(index=False):
-        bundle, expected, expected_ids, _ = load_bundle(config.paths.root / row.directory)
+        loaded = load_bundle(config.paths.root / row.directory)
         verdict = engine.evaluate(
-            bundle, seen_claim_numbers=claim_number_history(manifest, row.bundle_id)
+            loaded.bundle, seen_claim_numbers=claim_number_history(manifest, row.bundle_id)
         )
-        if verdict.decision is not expected or verdict.cited_rule_ids != tuple(expected_ids):
+        if (
+            verdict.decision is not loaded.expected_decision
+            or verdict.cited_rule_ids != loaded.expected_deciding_rule_ids
+            or verdict.all_rule_ids != loaded.expected_rule_ids
+        ):
             disagreements.append(
                 f"    {row.bundle_id} ({row.scenario}): expected "
-                f"{expected.value}{list(expected_ids)}, got "
-                f"{verdict.decision.value}{list(verdict.cited_rule_ids)}"
+                f"{loaded.expected_decision.value} deciding="
+                f"{list(loaded.expected_deciding_rule_ids)} "
+                f"all={list(loaded.expected_rule_ids)}, got "
+                f"{verdict.decision.value} deciding={list(verdict.cited_rule_ids)} "
+                f"all={list(verdict.all_rule_ids)}"
             )
     print(f"\n  engine:      {engine.name}")
     if disagreements:
@@ -441,6 +479,47 @@ def command_build_corpus_manifest(config: Config, args: argparse.Namespace) -> i
     return EXIT_OK
 
 
+def command_hash_data(config: Config, args: argparse.Namespace) -> int:
+    """Record SHA-256 hashes of every generated data file.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments. Unused.
+
+    Returns:
+        Process exit code.
+    """
+    del args
+    destination = write_hash_manifest(config)
+    manifest = pd.read_csv(destination)
+    print(f"\nRecorded {len(manifest)} file hashes")
+    print(f"  total size: {manifest['n_bytes'].sum() / 1e6:.1f} MB")
+    print(f"  manifest:   {destination}")
+    return EXIT_OK
+
+
+def command_check_data(config: Config, args: argparse.Namespace) -> int:
+    """Verify generated data against its recorded hashes.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code: 0 when the data matches, 2 when it does not.
+    """
+    report = verify(config, check_generator=not args.skip_generator)
+    message = report.describe()
+    if report.ok:
+        print(f"\n{message}")
+        return EXIT_OK
+    # Absence is not corruption: a fresh clone has data it has not generated
+    # yet, and `make all` must stay green for someone who only wants v1.
+    failed = report.corrupt or args.strict
+    print(f"\n{message}", file=sys.stderr if failed else sys.stdout)
+    return EXIT_USAGE if failed else EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -450,6 +529,8 @@ _COMMANDS = {
     "all": command_all,
     "generate-bundles": command_generate_bundles,
     "build-corpus-manifest": command_build_corpus_manifest,
+    "hash-data": command_hash_data,
+    "check-data": command_check_data,
 }
 
 
@@ -475,6 +556,7 @@ def main(argv: list[str] | None = None) -> int:
         CorpusError,
         ClauseCorpusError,
         RuleConfigError,
+        IntegrityError,
         OCRError,
         FileNotFoundError,
         ValueError,

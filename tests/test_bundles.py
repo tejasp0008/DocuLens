@@ -95,14 +95,20 @@ def test_the_engine_agrees_with_every_constructed_label(generated):
     engine = RuleEngine.from_path(local.rules_path)
     mismatches = []
     for row in manifest.itertuples(index=False):
-        bundle, expected, expected_ids, scenario = load_bundle(local.paths.root / row.directory)
+        loaded = load_bundle(local.paths.root / row.directory)
         verdict = engine.evaluate(
-            bundle, seen_claim_numbers=claim_number_history(manifest, row.bundle_id)
+            loaded.bundle, seen_claim_numbers=claim_number_history(manifest, row.bundle_id)
         )
-        if verdict.decision is not expected or verdict.cited_rule_ids != tuple(expected_ids):
+        if (
+            verdict.decision is not loaded.expected_decision
+            or verdict.cited_rule_ids != loaded.expected_deciding_rule_ids
+            or verdict.all_rule_ids != loaded.expected_rule_ids
+        ):
             mismatches.append(
-                f"{scenario}: expected {expected.value}{list(expected_ids)}, "
-                f"got {verdict.decision.value}{list(verdict.cited_rule_ids)}"
+                f"{loaded.scenario}: expected {loaded.expected_decision.value} "
+                f"deciding={list(loaded.expected_deciding_rule_ids)} "
+                f"all={list(loaded.expected_rule_ids)}, got {verdict.decision.value} "
+                f"deciding={list(verdict.cited_rule_ids)} all={list(verdict.all_rule_ids)}"
             )
     assert mismatches == []
 
@@ -159,8 +165,7 @@ def test_every_document_is_written_to_disk(generated):
     local, manifest = generated
     for row in manifest.itertuples(index=False):
         directory = local.paths.root / row.directory
-        bundle, _, _, _ = load_bundle(directory)
-        for document in bundle.documents:
+        for document in load_bundle(directory).bundle.documents:
             assert (directory / f"{document.doc_id}.png").is_file()
             assert (directory / f"{document.doc_id}.txt").is_file()
             assert (directory / f"{document.doc_id}.json").is_file()
@@ -169,8 +174,8 @@ def test_every_document_is_written_to_disk(generated):
 def test_every_document_is_marked_synthetic(generated):
     local, manifest = generated
     for row in manifest.itertuples(index=False):
-        bundle, _, _, _ = load_bundle(local.paths.root / row.directory)
-        assert all(document.synthetic is True for document in bundle.documents)
+        loaded = load_bundle(local.paths.root / row.directory)
+        assert all(document.synthetic is True for document in loaded.bundle.documents)
 
 
 def test_each_bundle_is_in_exactly_one_split(generated):
@@ -217,3 +222,99 @@ def test_claim_number_history_stops_at_the_bundle(generated):
     history = claim_number_history(manifest, second)
     assert len(history) == 1
     assert history[0] == manifest.iloc[0]["claim_number"]
+
+
+# ---------------------------------------------------------------- 1b: scale
+
+
+def test_accept_share_stays_in_the_required_band(generated):
+    """ACCEPT must stay between 25% and 40% of the corpus.
+
+    Too few and the engine is never asked to let anything through; too many and
+    the rule-firing cases are under-represented.
+    """
+    _, manifest = generated
+    share = (manifest["expected_decision"] == "ACCEPT").mean()
+    assert 0.25 <= share <= 0.40, f"ACCEPT share is {share:.1%}"
+
+
+def test_scenarios_stay_equally_represented(generated):
+    """Round-robin assignment keeps every scenario within one bundle."""
+    _, manifest = generated
+    counts = manifest["scenario"].value_counts()
+    assert counts.max() - counts.min() <= 1
+
+
+def test_the_default_bundle_count_is_the_configured_scale(config):
+    assert config.bundles.n_bundles == 300
+
+
+# ------------------------------------------------------------ 1b: multi-rule
+
+
+def test_multi_rule_bundles_are_generated(generated):
+    _, manifest = generated
+    multi = manifest[manifest["n_rules"] > 1]
+    assert not multi.empty
+    assert set(multi["scenario"]) == {
+        "expired_and_name_mismatch",
+        "above_limit_and_duplicate",
+        "unreadable_and_expired",
+        "expired_and_invoice_before_start",
+    }
+
+
+def test_multi_rule_labels_record_every_firing_rule(generated):
+    _, manifest = generated
+    for row in manifest[manifest["n_rules"] > 1].itertuples(index=False):
+        firing = row.expected_rule_ids.split(";")
+        deciding = row.expected_deciding_rule_ids.split(";")
+        assert len(firing) == row.n_rules >= 2
+        assert set(deciding) <= set(firing)
+
+
+def test_escalating_multi_rule_bundles_cite_only_the_escalation(generated):
+    """The deciding subset is narrower than the firing set where severities mix."""
+    _, manifest = generated
+    rows = manifest[
+        manifest["scenario"].isin(
+            ["expired_and_name_mismatch", "above_limit_and_duplicate", "unreadable_and_expired"]
+        )
+    ]
+    assert not rows.empty
+    for row in rows.itertuples(index=False):
+        assert row.expected_decision == "ESCALATE"
+        assert len(row.expected_deciding_rule_ids.split(";")) == 1
+        assert row.n_rules == 2
+
+
+def test_equal_severity_multi_rule_bundles_cite_both(generated):
+    """Two rejections both justify the rejection, so both are cited."""
+    _, manifest = generated
+    rows = manifest[manifest["scenario"] == "expired_and_invoice_before_start"]
+    assert not rows.empty
+    for row in rows.itertuples(index=False):
+        assert row.expected_decision == "REJECT"
+        assert sorted(row.expected_deciding_rule_ids.split(";")) == ["POL-008", "POL-011"]
+
+
+@pytest.mark.skipif(
+    not Path("data/manifest_bundles.csv").is_file(),
+    reason="bundles have not been generated in this checkout",
+)
+def test_the_generated_corpus_meets_the_scale_requirements(config):
+    """Check the corpus actually on disk, at its configured 300-bundle scale.
+
+    The fixtures above generate a small tree for speed; this reads the real
+    manifest so the scale requirement is verified at scale without a second
+    300-bundle render.
+    """
+    import pandas as pd
+
+    manifest = pd.read_csv("data/manifest_bundles.csv")
+    assert len(manifest) == config.bundles.n_bundles
+    share = (manifest["expected_decision"] == "ACCEPT").mean()
+    assert 0.25 <= share <= 0.40, f"ACCEPT share is {share:.1%}"
+    coverage = manifest.groupby("scenario")["split"].nunique()
+    assert (coverage == 3).all(), coverage[coverage != 3].to_dict()
+    assert (manifest["n_rules"] > 1).sum() > 0
