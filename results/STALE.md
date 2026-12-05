@@ -39,3 +39,26 @@ The rerun on the pinned corpus writes `results/ocr_long.csv`,
 `results/ocr_summary.csv` and `results/ocr_confidence.csv` with no suffix. See
 the dataset-version table in `README.md` for which dataset every result file
 belongs to.
+
+---
+
+## Pending: the CNN classifier artefact
+
+`outputs/models/classifier_cnn.pt` was **trained on the superseded Dec-2
+corpus**. It has been *evaluated* on the pinned 2026-11-10 corpus, and the
+numbers barely moved — test accuracy 0.8571 to 0.8589, a single page out of
+560, with 13 of 16 capture conditions identical — so there is no metric reason
+to retrain.
+
+There is a provenance reason. `README.md` states which dataset every result
+file belongs to, and the `cnn_resnet18` rows of `results/classifier_long.csv`
+come from a model fitted to data that no longer exists. That is the same class
+of claim this whole correction was about: a number is only attributable if the
+thing that produced it is. The `baseline_layout` rows are clean — that model
+was refitted on the pinned corpus, and its numbers are identical to four
+decimal places (0.7286 present, 0.6893 masked), because its 33 features are
+row- and column-ink profiles that barely depend on which names and dates are
+printed.
+
+Retraining the CNN is a 12-epoch CPU/MPS job. It is not done here, and the
+`cnn_resnet18` rows should carry that caveat until it is.

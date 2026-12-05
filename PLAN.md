@@ -114,8 +114,12 @@ Closes the wall-clock defect recorded under *DEFECT FOUND AND FIXED* below.
       vacuously and a source check that no layout asks Faker for `"today"`
 - [x] No v1 number recomputed and the `v1-dip` tag untouched; pinning restored
       v1 rather than replacing it
-- [ ] Regenerate `data/` so the on-disk corpus matches the pin, re-record
-      hashes, and make the v1 CER reproduction a permanent test
+- [x] Regenerated `data/` so the on-disk corpus matches the pin, re-recorded
+      hashes, and made the v1 CER reproduction a permanent test
+      (`tests/test_v1_reproduction.py`)
+- [ ] Retrain the CNN classifier, which is still the artefact fitted to the
+      superseded corpus; evaluated numbers moved by 0.0018, so this is a
+      provenance debt rather than a metrics one (see `results/STALE.md`)
 
 ## Session 3a-fix — `eval-ocr` made runnable and the full comparison landed
 
@@ -270,6 +274,69 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 3c — 2026-12-05
+
+**Delivered.** The generator clock pinned, the corpus regenerated to match, and
+the v1 reproduction turned into a test. 514 tests, 0 failures -- the first time
+the suite has been fully green since 2026-12-02.
+
+**Gates, in the order they were cleared.**
+
+| gate | result |
+| --- | --- |
+| `data/degraded` byte-identical after regeneration | **900/900** SHA-256, 0 differing, 0 missing, 0 new |
+| `doculens check-data` | OK, 3408 files, **and the generator probe passes** |
+| committed v1 CER/WER reproduced | **1440/1440** within 1e-9, worst delta 0.000000000000 |
+| rule engine against constructed labels | 300/300 bundles |
+| full suite | 514 passed, 0 failed |
+
+- **The degraded images never moved, and that is what made the diagnosis
+  possible.** 900/900 reproduced byte-for-byte because they had always been the
+  2026-11-10 renders; it was `data/clean` that had drifted away from them. The
+  breakdown against the old hash manifest reads exactly that way: degraded
+  900 same / 0 changed, clean 0 same / 180 changed, bundles 0 same / 2325
+  changed. The two halves of the corpus are now from the same day for the first
+  time since Session 1.
+- **`check-data` passes for the right reason, not because anything was
+  relaxed.** Its generator probe -- regenerate a sample, compare to disk -- is
+  the specific assertion that had been failing, and it is the one that now
+  reports "5 documents match fresh generator output". No `xfail`, no
+  re-recording over a real mismatch. *Known limitation worth carrying forward:*
+  the probe samples 5 of 60 documents, which is why drift in documents 6 to 60
+  went unseen. The new v1 reproduction test covers all 18 test documents across
+  5 methods and 16 conditions, so the weak spot is now covered from the other
+  side.
+- **`tests/test_v1_reproduction.py` compares artefacts, not implementations.**
+  Session 1b's mistake was checking the current generator against the tagged
+  generator, both run on the same day: two implementations that agree with each
+  other while both disagreeing with the committed data. The new test re-scores
+  v1's *stored transcripts* against the reference text on disk and requires the
+  committed CER back. It skips on a fresh clone with no `data/`, has a guard
+  test asserting every committed row was actually compared (so a sliced
+  `predictions.csv` cannot make it vacuous), and a second guard proving it
+  detects a deliberately corrupted reference.
+- **The rules survived regeneration untouched:** 300/300 label agreement, the
+  ACCEPT band test, the four boundary near-miss scenarios and the multi-rule
+  labelling all pass on wholly new bundle content. That is the scenarios being
+  built by construction rather than by luck, which is what Session 1b claimed
+  and had not yet been tested against a different corpus.
+- **Classifier: the baseline did not move at all, the CNN moved by one page.**
+  `baseline_layout` is identical to four decimal places (0.7286 marker-present,
+  0.6893 masked, gap 0.0393) after being refitted on the pinned corpus. Its 33
+  features are row and column ink profiles, so they barely depend on which
+  names and dates are printed -- the identical number is explainable rather
+  than suspicious. `cnn_resnet18` went 0.8571 to 0.8589, one page in 560, with
+  13 of 16 capture conditions unchanged and the identity-layout marker gap
+  0.0536 to 0.0580.
+- **So the CNN was not retrained, and that is recorded as a debt rather than
+  settled.** There is no metrics argument for it. There is a provenance
+  argument: the artefact on disk was fitted to a corpus that no longer exists,
+  and the README now states which dataset every result file belongs to, so the
+  `cnn_resnet18` rows carry an explicit caveat in `results/STALE.md` until it is
+  refitted. A number is only attributable if the thing that produced it is --
+  which is the whole lesson of this defect, applied to the model instead of the
+  data.
 
 ### Session 3a-fix — 2026-12-05
 

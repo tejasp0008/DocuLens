@@ -575,7 +575,8 @@ fails loudly if the corpus on disk stops matching `data/hashes.csv`.
 | result file | dataset | engine / model |
 |---|---|---|
 | `results/results_long.csv`, `summary_*.csv`, `ablation*.csv`, `REPORT.md`, `tables.md` | `reference_date` 2026-11-10 | Tesseract 5.5.4 |
-| `results/classifier_long.csv` | `reference_date` 2026-11-10 | scikit-learn baseline / timm ResNet-18 |
+| `results/classifier_long.csv` (`baseline_layout` rows) | `reference_date` 2026-11-10 | scikit-learn logistic regression, refitted on this corpus |
+| `results/classifier_long.csv` (`cnn_resnet18` rows) | evaluated on `reference_date` 2026-11-10, **trained on the superseded corpus** | timm ResNet-18; see `results/STALE.md` |
 | `results/ocr_long.csv`, `ocr_summary.csv`, `ocr_confidence.csv` | `reference_date` 2026-11-10 | Tesseract 5.5.4 + PaddleOCR 2.10.0 |
 | `results/*__stale_drifted_refs*` | mixed-date corpus, superseded | kept for provenance, **never quote these** |
 
