@@ -138,6 +138,36 @@ classifier:
     # from the same registry the evaluation uses.
     augment_share: 0.7
 
+# ------------------------------------------------------------- v2: extraction
+# Field extraction runs on the OCR transcripts stored by `eval-ocr`, so an
+# extraction evaluation re-runs no OCR at all.
+#
+# `rules` is the default because it is deterministic, free and reproducible:
+# the full-test-set numbers come from it. The `llm` extractor is evaluated on a
+# labelled sample beside it, never as a replacement.
+extraction:
+  extractor: rules               # rules | llm
+  # Which stored transcript to read, named by its eval-ocr method. Note this is
+  # the pipeline_full transcript by default to match v1's headline method --
+  # but see PLAN.md: pipeline_full destroys decimal points, so for amount
+  # fields tesseract_raw is measurably better input.
+  ocr_source: tesseract_pipeline_full
+  # strict constrains field keys to the known set for the document type; loose
+  # lets the model name its own. Both are kept so the effect of constraining
+  # can be measured rather than assumed.
+  schema_mode: strict
+  llm:
+    # A sample, never the test set. Every table says so.
+    sample_size: 30
+    screening_models: [openai/gpt-oss-20b, openai/gpt-oss-120b]
+    screening_calls: 10
+    # Measured, not guessed: a 24-field invoice needs about 290 completion
+    # tokens at reasoning_effort low and a 26-field claim form more, on top of
+    # the reasoning the gpt-oss family spends before emitting anything. At
+    # llm.max_tokens (512) the provider returns a flat HTTP 400 "Failed to
+    # generate JSON" rather than a length error, so this is set with room.
+    max_tokens: 2048
+
 # -------------------------------------------------------------------- v2: llm
 # The default provider is `mock`: deterministic, offline, no API key. The whole
 # test suite and every reproducible run uses it, so a clone with no key works.
@@ -168,6 +198,12 @@ llm:
   # is roughly 10 to 15 percent fewer -- but that is one call per mode on one
   # prompt, n=1, to be re-measured in Session 4). See PLAN.md.
   structured_mode: json_object
+  # Reasoning budget for the gpt-oss family, which spends completion tokens
+  # thinking before emitting content. Set low deliberately: at 8,000 tokens per
+  # minute the reasoning overhead, not the request count, is what limits how
+  # many documents an evaluation can process. Sent only when non-null; the mock
+  # ignores it.
+  reasoning_effort: low
   base_url: null
   # The NAME of the environment variable, never the key itself.
   api_key_env: null
@@ -208,7 +244,8 @@ llm:
 #   base_url: https://api.groq.com/openai/v1
 #   api_key_env: GROQ_API_KEY
 #   require_key: true
-#   structured_mode: json_object
+#   structured_mode: json_schema
+#   reasoning_effort: low
 #   temperature: 0.0
 #   max_tokens: 512
 #   timeout_s: 60

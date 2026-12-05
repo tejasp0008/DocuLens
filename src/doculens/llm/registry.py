@@ -99,6 +99,7 @@ def build_client(config: Config, provider: str | None = None, **overrides: Any) 
             base_url=llm.base_url,
             api_key_env=llm.api_key_env,
             structured_mode=llm.structured_mode,
+            reasoning_effort=llm.reasoning_effort,
             timeout_s=llm.timeout_s,
             require_key=llm.require_key,
             **shared,

@@ -273,22 +273,236 @@ alongside CER rather than instead of it.
 - [ ] **Report classifier results as "synthetic, templated layouts", never as document classification accuracy.** Every page comes from one of five fixed templates with the same font, margins and field order, so the task is closer to template matching than to reading real documents. A number quoted without that qualifier will be read as a claim about scanned paper, which it is not evidence for.
 - [ ] **State in the model card that the identity layouts carry a marker line that could act as a shortcut feature.** `SPECIMEN_MARK` appears on exactly `pan_card` and `driving_licence` and on no other layout, so a classifier can separate those two classes from that one line alone and never learn anything about identity documents. Measure it rather than assume: report accuracy with the marker line present and with it masked or removed, and if the gap is large, say so in the card instead of quoting the higher number.
 
-## Session 4 — Field extraction
+## Session 4 — Field extraction (done)
 
-- [ ] One or more `FieldExtractor` implementations behind the existing Protocol, chosen by config
-- [ ] Pydantic models for extracted fields, carrying confidence and the evidence (bbox or transcript span)
-- [ ] Field-level exact-match accuracy as a sibling of `metrics.score`, written long-format
-- [ ] Scored against the generator's `<doc_id>.json` supervision, with a per-field breakdown
-- [ ] Missing and low-confidence fields represented explicitly, never silently dropped, using the per-word confidence `read_detailed` provides from Session 3 — Session 7 depends on this
-- [ ] **Before building the LLM extractor, find the reasoning-effort setting for the chosen model and set it low in config.** Session 2 established that `gpt-oss` models spend completion tokens reasoning before emitting content, which is why `llm-check` returned an empty string at `max_tokens=16` and 68 completion tokens for the single word `ready`. An extraction prompt will be far longer. Check the provider docs for the parameter (Groq exposes `reasoning_effort` on these models), plumb it through `llm.*`, and set it low: at 8,000 tokens per minute, reasoning overhead is the binding constraint on how many documents an evaluation can process.
-- [ ] **Measure tokens per call on a real extraction prompt and record the number in PLAN.md**, not an estimate. The per-minute token ceiling, not the request ceiling, is what will limit throughput, and that cannot be planned against until the real figure is known.
-- [ ] **Make `json_schema` mode usable by post-processing the schema.** Measured in Session 2b: Groq's strict mode rejects Pydantic's `model_json_schema()` output with HTTP 400 because `additionalProperties: false` is absent from every object. Adding it (recursively, and defaulting `required` to all properties) made the same call return 200 and validate, in 325 tokens against `json_object`'s 370. Worth doing before bulk extraction: on this prompt `json_schema` used fewer tokens (roughly 10 to 15 percent, n=1, to be re-measured in Session 4), and the token ceiling is the binding constraint. One call per mode is a direction, not a saving — confirm it over the extraction set before claiming any figure. Keep the local validation regardless — the provider's mode reduces retries, it is not what is trusted.
-- [ ] **Fix field names in the Pydantic schema, with a short `description` per field.** The Session 2b probe returned `key='total_payable'` under `json_object` and `key='Total Amount Payable'` under `json_schema` — the same model, the same prompt, two different names for the same field. A free-text `key` means downstream code cannot match an extracted field to the generator's ground-truth JSON without fuzzy matching, and field-level accuracy would then be measuring the matcher as much as the extractor. Constrain the name: a `Literal` or enum of the known field keys rather than `str`, and a one-line `description` on every field so the model is told what each one means instead of inferring it from the name. Check the per-field accuracy before and after, since this is exactly the kind of change that looks obviously right and should still be measured.
-- [ ] **Add a `ScriptedLLM` returning fixture responses per scenario**, alongside `MockLLM`: at minimum a correct extraction, a hallucinated extraction (plausible values that are not on the page), and an injection-compliant reply (the model does what the fenced document told it to). `MockLLM`'s hash-based output exercises plumbing and nothing else; it cannot produce a *wrong answer of a specific kind*, which is exactly what the safety paths need to be tested against. Shared with Sessions 7 and 8.
-- [ ] **Never report a quality metric from `MockLLM`.** Its outputs are derived from a hash of the conversation and carry no information about whether a real model would answer correctly. Any accuracy, precision or failure-rate number computed against it would be a number about the mock.
-- [ ] **LLM extraction quality comes only from the real-LLM sample of 30 bundles**, labelled with the model name and the sample size wherever it is quoted. Thirty bundles is a sample, not the test set; a figure from it is an estimate with a wide interval and must never be presented as the system's accuracy.
-- [ ] **Full-test-set runs use the rules extractor plus the rule engine**, which are deterministic, free and reproducible. The real-LLM sample is a separate, smaller, clearly-labelled measurement run beside it, not a replacement for it.
-- [ ] **Compare `gpt-oss-20b` against `gpt-oss-120b` on 10 extractions for schema-validation failure rate**, and record both numbers with the sample size here. Ten is small, so report it as a screening comparison rather than a result: it is enough to reject a model that fails often, not enough to separate two that rarely do.
+Runs entirely on the transcripts `eval-ocr` stored, so **no OCR is re-run**.
+`eval-extraction` reads `outputs/ocr_eval/*.transcripts.jsonl`.
+
+- [x] `FieldExtractor` Protocol with Pydantic models throughout:
+      `ExtractionRequest`, `ExtractionResult`, `ExtractedField`, `TextSpan`.
+      Two implementations chosen by `extraction.extractor`: `rules` and `llm`.
+- [x] Per-document-type schemas built from the generator's JSON, keys pinned
+      and `extra="forbid"`, with a one-line `description` on each of the 26
+      claim-form and 24 invoice fields. `check_against_truth` fails loudly if
+      the declared keys ever drift from the corpus.
+- [x] Field-level precision, recall and F1 written long-format, per document
+      type, per degradation level and per OCR source.
+- [x] Missing and low-confidence fields represented explicitly: every known
+      key appears in every result, `value=None` where nothing was found.
+- [x] **`reasoning_effort` plumbed through `llm.*` and set `low`.**
+- [x] **Tokens per call measured, not estimated** (see below).
+- [x] **`json_schema` mode made usable** by post-processing the schema. It now
+      returns 200 and validates. The Session 2b attribution was wrong and is
+      corrected below.
+- [x] **Field names fixed with a `description` each**, and the effect measured
+      before and after rather than assumed.
+- [x] **`ScriptedLLM` added** with `correct`, `hallucinated`,
+      `injection_compliant`, `invalid_schema` and `empty` scenarios.
+- [x] **No quality metric from `MockLLM`.** `eval-extraction` prints a notice
+      and reports nothing when the provider is `mock`.
+- [x] **Full test set uses the rules extractor**; the LLM runs on a labelled
+      sample beside it.
+- [x] **`gpt-oss-20b` vs `gpt-oss-120b` screened on 10 extractions each.**
+- [x] CLI `eval-extraction`; 67 new tests (614 total), offline, no key.
+
+### Measured token cost — 2026-12-05
+
+Two real calls to `openai/gpt-oss-20b`, `reasoning_effort: low`,
+`structured_mode: json_schema`, one invoice (24 fields) and one claim form
+(26 fields):
+
+| | tokens |
+| --- | --- |
+| prompt | 2008 |
+| completion | 410 |
+| **total per call** | **2418** |
+
+So the 30-call sample costs **72,555 tokens, 36.3%** of the 200,000-token
+daily ceiling, and the binding constraint is the per-minute ceiling:
+8,000 tokens/min / 2,418 = **3.3 calls/min**, i.e. at least 9 minutes.
+
+`extraction.llm.max_tokens: 2048` exists because of this work. At
+`llm.max_tokens` (512) a 26-field claim form overruns and the provider
+returns a flat `HTTP 400: Failed to generate JSON` — not a length error —
+which is expensive to diagnose from the outside.
+
+### CORRECTION: why `json_schema` was returning 400
+
+Session 2b recorded the cause as a missing `additionalProperties: false`.
+**That was wrong**, and a control call settles it. Pydantic *does* emit
+`additionalProperties: false` whenever the model sets `extra="forbid"`, which
+these schemas do. What it omits is `required`: every extraction field defaults
+to `None`, so `required` is absent altogether. Sending that exact schema:
+
+```
+400: invalid JSON schema for response_format: 'InvoiceFields':
+     /required: `required` is required to be ...
+```
+
+`required` was the blocker. `strict_schema` sets both anyway, because
+`additionalProperties` is genuinely absent from nested `$defs` built from
+models that do not forbid extras. Pinned by a test that asserts pydantic
+supplies one clause and omits the other.
+
+Forcing every key into `required` would normally force the model to invent a
+value for every field it cannot find. It does not here, because optionality
+lives in the *type* (`str | None` → `anyOf: [string, null]`) rather than in
+`required`, so "not on the page" stays expressible as `null`.
+
+### Rules extractor — full test set, 2026-12-05
+
+1152 transcripts, 18 documents x 16 conditions x 4 OCR sources,
+**28,544 field decisions**. Deterministic, free, no key.
+
+| OCR source | precision | recall | F1 | hallucination |
+| --- | --- | --- | --- | --- |
+| `tesseract_raw` | 0.9155 | 0.7990 | **0.8533** | 0.0 |
+| `tesseract_pipeline_full` | 0.7626 | 0.7581 | 0.7604 | 0.0 |
+| `paddleocr_raw` | 0.7100 | 0.6502 | 0.6788 | 0.0 |
+| `paddleocr_pipeline_full` | 0.6709 | 0.6173 | 0.6430 | 0.0 |
+
+By type: `claim_form` F1 0.7873, `invoice` F1 0.6960. Easiest conditions are
+clean (0.8500) and `blur` 1 (0.8499); hardest are `skew` 3 (0.4772) and
+`skew` 2 (0.6310).
+
+**The 0.0 hallucination rate is true by construction, not by merit.** A rules
+extractor can only copy substrings of the transcript, so every value it
+reports is grounded. It is asserted in a test so the figure means something.
+
+### LLM extractor — sample of 30, `openai/gpt-oss-20b`, 2026-12-05
+
+**A SAMPLE, NOT THE TEST SET.** 30 transcripts, 13 documents, all 16
+conditions, all 4 OCR sources, drawn by a deterministic stratified sampler
+(seed 42). 750 field decisions. `schema_mode: strict`,
+`structured_mode: json_schema`, `reasoning_effort: low`.
+
+| OCR source | n fields | precision | recall | F1 |
+| --- | --- | --- | --- | --- |
+| `tesseract_raw` | 198 | 0.8333 | 0.8333 | **0.8333** |
+| `paddleocr_raw` | 176 | 0.7886 | 0.7841 | 0.7863 |
+| `tesseract_pipeline_full` | 200 | 0.7500 | 0.7500 | 0.7500 |
+| `paddleocr_pipeline_full` | 176 | 0.7399 | 0.7273 | 0.7335 |
+
+**Hallucination rate 0.0: zero of 746 answered values were absent from the
+transcript.** Grounding is decided by searching the real transcript, never by
+asking the model where it looked.
+
+**Paired comparison, identical 30 transcripts** — the only fair one, since the
+rules table above covers 1152:
+
+| extractor | precision | recall | F1 |
+| --- | --- | --- | --- |
+| `rules` | 0.7271 | 0.6787 | 0.7021 |
+| `llm` (gpt-oss-20b) | 0.7788 | 0.7747 | **0.7767** |
+
+The LLM is **+0.075 F1** overall, and its margin is largest exactly where the
+rules extractor is weakest: `paddleocr_raw` +0.167, where PaddleOCR detaches
+values onto their own lines and sometimes sorts them above their label.
+
+### Model screening — 10 extractions each
+
+| model | schema-valid | fields exact | tokens/call |
+| --- | --- | --- | --- |
+| `openai/gpt-oss-20b` | 10/10 | 247/248 | 2458 |
+| `openai/gpt-oss-120b` | 10/10 | 247/248 | 2519 |
+
+**Screening only, n=10 per model.** Neither can be rejected and the two
+cannot be separated: identical field accuracy, zero validation failures.
+`20b` is kept because it is cheaper per call. Exactly the outcome PLAN.md
+anticipated — enough to reject a model that fails often, not enough to
+separate two that rarely do.
+
+### Constraining the field keys: measured, and it matters
+
+PLAN.md asked for per-field accuracy before and after. Running it exposed a
+confound worth recording: the prompt lists every key *and* the schema enforces
+them, so "strict vs loose schema" alone changes nothing — the model is already
+being told the names. Three arms were needed.
+
+| arm | n calls | invented keys | F1 |
+| --- | --- | --- | --- |
+| prompt does **not** name the keys, loose schema | 5 | 24 of 47 distinct | **0.3344** |
+| prompt names the keys, loose schema | 10 | 0 | 0.7720 |
+| prompt names the keys, strict schema | 10 (paired) | 0 | 0.7720 |
+
+Without the key list the model names fields after the printed labels:
+`date_of_intimation` for `claim_date`, `policyholder_name` for `insured_name`,
+`amount_claimed` for `claim_amount`, `email_address` for `email`, `pin_code`
+for `pincode`, `registration_number` for `vehicle_registration`,
+`cgst_9_percent` for `cgst`. **63 of 126 answered field rows carried a key
+nothing downstream can match** — the Session 2b observation, reproduced and
+quantified.
+
+So: **the prompt's field list is doing the work, and the schema is what turns
+a tendency into a guarantee.** Keep both. The schema alone is not what buys
+the accuracy, and saying otherwise would misattribute a 0.44 F1 difference.
+
+The withheld-names arm also destabilised the output *shape*: with provider
+enforcement on, the model returned a bare JSON array instead of the object and
+Groq rejected it outright. That failure is what prompted making the
+evaluation loop tolerant — one document's rejection is now scored as a
+document that answered nothing, with a warning, instead of discarding the
+other 29.
+
+### FOUND: extracted amounts are wrong by orders of magnitude under the pipeline
+
+Session 3a-fix found the DIP pipeline erasing decimal points. This session
+shows what that does to the values a claims system would actually act on.
+Over every answered amount field (`labour_charges`, `parts_cost`, `subtotal`,
+`cgst`, `sgst`, `total_amount`, `claim_amount`, `estimated_loss`), parsed to
+numbers and compared with the printed figure:
+
+| OCR source | n | exact | within 1% | **off by >10x** | median ratio |
+| --- | --- | --- | --- | --- | --- |
+| `tesseract_raw` | 1117 | 90.0% | 93.4% | 2.4% | 1.0000 |
+| `tesseract_pipeline_full` | 1280 | 29.6% | 93.8% | 5.8% | 1.0000 |
+| `paddleocr_raw` | 1074 | 49.7% | 71.6% | 21.8% | 1.0000 |
+| `paddleocr_pipeline_full` | 1125 | 15.9% | 38.2% | **59.1%** | **0.0010** |
+
+Two different failures:
+
+- **Tesseract + pipeline loses the paise.** `INR 20,248.89` is read as
+  `INR 20,248` — 91.6% of its wrong amounts are a truncated prefix. Exactness
+  collapses (90.0% → 29.6%) but magnitude survives (93.8% within 1%).
+- **PaddleOCR + pipeline loses the magnitude.** `INR 20,248.89` becomes
+  `INR 77.46` — a median ratio of **0.0010**, a thousandfold error, and some
+  values are taken from a different line entirely (`77.46` is the first digits
+  of `77,462.59`). **59.1% are off by more than 10x.** These amounts are not
+  usable for any decision.
+
+Amount fields are the weakest in the whole table, and the gap tracks the
+pipeline rather than the extractor: on `tesseract_raw` amounts score 0.7852
+against 0.8021 for everything else, a gap of 0.017; on
+`tesseract_pipeline_full` it is 0.2961 against 0.8591, a gap of 0.563.
+
+**Consequence for Session 7, recorded not implemented:** a claim whose amount
+came through `pipeline_full` cannot be auto-ACCEPTed on that amount. The
+cheapest correct fix is to read amount fields from the raw transcript even
+when the pipeline is used for everything else, which the stored transcripts
+already make possible at no OCR cost.
+
+### Session 4 decisions
+
+- **Spans are located by code, never reported by the extractor.** A model
+  asked to cite its evidence will cite evidence for values it invented, so a
+  self-reported span is worthless exactly when it matters. `find_span`
+  searches the transcript; a value with no span is not in the OCR text, and
+  that is the hallucination metric.
+- **The span check does not forgive a lost decimal point.** It ignores
+  whitespace and case and nothing else. A check loose enough to accept
+  `20,248 89` as evidence for `20,248.89` would certify the one error this
+  corpus is most prone to.
+- **Precision over zero answers is 0.0, not 1.0.** "It was never wrong"
+  would rank a silent extractor as perfect.
+- **An invented key is scored as answered-and-wrong**, never skipped, so a
+  loose extractor cannot raise its precision by renaming fields.
+- **A failed extraction is scored as a document that answered nothing**, with
+  a warning, rather than aborting the run or being dropped from the
+  denominator.
+- Default `extraction.ocr_source` is `tesseract_pipeline_full` to match v1's
+  headline method, but the table above shows `tesseract_raw` is the better
+  input for extraction. Left as the default deliberately; changing it is a
+  Session 7 decision about which transcript each field should come from.
 
 ## Session 5 — RAG
 

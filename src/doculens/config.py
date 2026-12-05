@@ -27,6 +27,16 @@ from doculens.dip.registry import build_pipeline
 logger = logging.getLogger(__name__)
 
 BASELINE_METHOD = "baseline_raw"
+"""Reserved method name meaning "OCR the image with no preprocessing"."""
+
+EXTRACTORS = ("rules", "llm")
+"""Field-extractor implementations selectable through ``extraction.extractor``."""
+
+SCHEMA_MODES = ("strict", "loose")
+"""Whether extracted field keys are constrained to the known set."""
+
+REASONING_EFFORTS = ("low", "medium", "high")
+"""Provider-side reasoning budgets accepted in ``llm.reasoning_effort``."""
 
 OCR_ENGINES = ("tesseract", "paddleocr")
 """OCR engines this version implements.
@@ -34,7 +44,6 @@ OCR_ENGINES = ("tesseract", "paddleocr")
 ``paddleocr`` needs the optional ``ml`` extra; selecting it without that
 installed fails at engine construction with an install hint, not here, so that
 a config naming it still loads for inspection."""
-"""Reserved method name meaning "OCR the image with no preprocessing"."""
 
 REQUIRED_SEVERITY_LEVELS = (1, 2, 3)
 """Every degradation must define exactly these severity levels."""
@@ -263,6 +272,39 @@ class ClassifierConfig:
 
 
 @dataclass(frozen=True)
+class ExtractionConfig:
+    """Which field extractor to use and how to evaluate it.
+
+    Attributes:
+        extractor: ``rules`` or ``llm``.
+        ocr_source: Which stored OCR transcript to extract from, named by the
+            ``eval-ocr`` method (for example ``tesseract_pipeline_full``).
+        schema_mode: ``strict`` constrains field keys to the known set;
+            ``loose`` lets the model name its own keys. Both exist because
+            PLAN.md requires the per-field accuracy to be measured before and
+            after the constraint rather than assumed.
+        sample_size: Documents in the real-LLM sample. A sample, never the
+            test set.
+        screening_models: Models compared for schema-validation failure rate.
+        screening_calls: Extractions per model in that screening comparison.
+        max_tokens: Completion limit for an extraction call. Separate from
+            ``llm.max_tokens`` because extraction needs far more room: a
+            26-field claim form plus a reasoning model's hidden tokens
+            overruns the general default, and the provider reports the
+            overrun as a flat "Failed to generate JSON" 400 rather than as a
+            length error, which is expensive to diagnose from the outside.
+    """
+
+    extractor: str
+    ocr_source: str
+    schema_mode: str
+    sample_size: int
+    screening_models: tuple[str, ...]
+    screening_calls: int
+    max_tokens: int
+
+
+@dataclass(frozen=True)
 class LLMConfig:
     """Settings for the LLM layer.
 
@@ -282,6 +324,8 @@ class LLMConfig:
         max_tokens: Default completion limit.
         timeout_s: Per-request timeout.
         structured_mode: ``json_schema``, ``json_object`` or ``prompt``.
+        reasoning_effort: Provider-side reasoning budget (``low``,
+            ``medium``, ``high``) or ``None`` to leave it to the provider.
         cache_enabled: Whether to read and write the on-disk response cache.
         cache_dir: Where cache entries live, relative to the repository root.
         budget_path: JSON file holding the day's running totals.
@@ -304,6 +348,7 @@ class LLMConfig:
     max_tokens: int
     timeout_s: float
     structured_mode: str
+    reasoning_effort: str | None
     cache_enabled: bool
     cache_dir: str
     budget_path: str
@@ -472,6 +517,7 @@ class Config:
     bundles: BundlesConfig
     llm: LLMConfig
     classifier: ClassifierConfig
+    extraction: ExtractionConfig
     rules_path: Path
     source_path: Path = field(default_factory=lambda: Path("configs/default.yaml"))
 
@@ -791,6 +837,11 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         max_tokens=int(llm_raw.get("max_tokens", 512)),
         timeout_s=float(llm_raw.get("timeout_s", 60.0)),
         structured_mode=str(llm_raw.get("structured_mode", "json_object")),
+        reasoning_effort=(
+            str(llm_raw["reasoning_effort"])
+            if llm_raw.get("reasoning_effort") is not None
+            else None
+        ),
         cache_enabled=bool(cache_raw.get("enabled", True)),
         cache_dir=str(cache_raw.get("dir", "outputs/llm_cache")),
         budget_path=str(limits_raw.get("state_path", "outputs/llm_budget.json")),
@@ -832,6 +883,18 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         ),
     )
 
+    ext_raw = _require_mapping(raw.get("extraction") or {}, "extraction")
+    ext_llm = _require_mapping(ext_raw.get("llm") or {}, "extraction.llm")
+    extraction = ExtractionConfig(
+        extractor=str(ext_raw.get("extractor", "rules")),
+        ocr_source=str(ext_raw.get("ocr_source", "tesseract_pipeline_full")),
+        schema_mode=str(ext_raw.get("schema_mode", "strict")),
+        sample_size=int(ext_llm.get("sample_size", 30)),
+        screening_models=tuple(str(m) for m in ext_llm.get("screening_models", ())),
+        screening_calls=int(ext_llm.get("screening_calls", 10)),
+        max_tokens=int(ext_llm.get("max_tokens", 2048)),
+    )
+
     return Config(
         seed=seed,
         paths=paths,
@@ -844,6 +907,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         bundles=bundles,
         llm=llm,
         classifier=classifier,
+        extraction=extraction,
         rules_path=rules_path,
         source_path=source,
     )
@@ -901,6 +965,20 @@ def _validate(config: Config) -> None:
             f"classifier.cnn.augment_share must be in [0, 1], got "
             f"{config.classifier.cnn.augment_share}"
         )
+    if config.extraction.extractor not in EXTRACTORS:
+        raise ConfigError(
+            f"extraction.extractor must be one of {list(EXTRACTORS)}, "
+            f"got {config.extraction.extractor!r}"
+        )
+    if config.extraction.schema_mode not in SCHEMA_MODES:
+        raise ConfigError(
+            f"extraction.schema_mode must be one of {list(SCHEMA_MODES)}, "
+            f"got {config.extraction.schema_mode!r}"
+        )
+    if config.extraction.sample_size < 1:
+        raise ConfigError(
+            f"extraction.llm.sample_size must be >= 1, got {config.extraction.sample_size}"
+        )
     if config.llm.provider not in ("mock", "openai_compatible", "anthropic"):
         raise ConfigError(
             f"llm.provider must be one of ['mock', 'openai_compatible', 'anthropic'], "
@@ -910,6 +988,13 @@ def _validate(config: Config) -> None:
         raise ConfigError(
             f"llm.structured_mode must be one of ['json_schema', 'json_object', 'prompt'], "
             f"got {config.llm.structured_mode!r}"
+        )
+    if config.llm.reasoning_effort is not None and config.llm.reasoning_effort not in (
+        REASONING_EFFORTS
+    ):
+        raise ConfigError(
+            f"llm.reasoning_effort must be null or one of {list(REASONING_EFFORTS)}, "
+            f"got {config.llm.reasoning_effort!r}"
         )
     if config.llm.provider == "openai_compatible" and not config.llm.base_url:
         raise ConfigError("llm.base_url is required when llm.provider is 'openai_compatible'")

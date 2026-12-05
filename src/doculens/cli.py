@@ -11,11 +11,13 @@ import argparse
 import logging
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
+from tqdm import tqdm
 
-from doculens.config import Config, ConfigError, load_config
+from doculens.config import EXTRACTORS, SCHEMA_MODES, Config, ConfigError, load_config
 from doculens.data.bundles import claim_number_history, generate_bundles, load_bundle
 from doculens.data.corpus import (
     CorpusError,
@@ -26,6 +28,7 @@ from doculens.data.corpus import (
 from doculens.data.generator import generate_corpus
 from doculens.data.integrity import IntegrityError, verify, write_hash_manifest
 from doculens.env import load_dotenv
+from doculens.eval import extraction_eval
 from doculens.eval.ablation import run_ablation
 from doculens.eval.failures import generate_failure_assets
 from doculens.eval.ocr_compare import (
@@ -50,6 +53,8 @@ from doculens.eval.ocr_compare import summarise_by_degradation as summarise_ocr_
 from doculens.eval.ocr_timing import probe_methods, project, timing_frame
 from doculens.eval.report import build_report
 from doculens.eval.runner import default_jobs, run_and_save, summarise_overall
+from doculens.extraction.base import ExtractionRequest
+from doculens.extraction.registry import build_extractor
 from doculens.llm.base import LLMError, system, user
 from doculens.llm.prompts import PromptError, render_prompt
 from doculens.llm.registry import build_client
@@ -155,6 +160,99 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
+
+    extract = subparsers.add_parser(
+        "eval-extraction",
+        help="score field extraction against the generator's supervision",
+    )
+    extract.add_argument(
+        "--extractor",
+        default=None,
+        choices=EXTRACTORS,
+        help="which extractor to evaluate (default: extraction.extractor)",
+    )
+    extract.add_argument(
+        "--ocr-source",
+        nargs="+",
+        default=None,
+        help=(
+            "stored transcript sources to read, named by eval-ocr method "
+            "(default: every source present in the transcripts)"
+        ),
+    )
+    extract.add_argument(
+        "--docs",
+        type=int,
+        default=None,
+        help="evaluate only the first N test-split documents",
+    )
+    extract.add_argument("--split", default="test", help="split to evaluate (default: test)")
+    extract.add_argument(
+        "--schema-mode",
+        default=None,
+        choices=SCHEMA_MODES,
+        help="constrain field keys to the known set, or let the model name them",
+    )
+    extract.add_argument(
+        "--provider", default=None, help="override llm.provider for a real-model run"
+    )
+    extract.add_argument("--llm-model", default=None, help="override llm.model")
+    extract.add_argument("--base-url", default=None, help="override llm.base_url")
+    extract.add_argument("--api-key-env", default=None, help="override llm.api_key_env")
+    extract.add_argument(
+        "--structured-mode",
+        default=None,
+        choices=("json_schema", "json_object", "prompt"),
+        help="override llm.structured_mode",
+    )
+    extract.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="bypass the on-disk LLM cache, so a measurement is of a real call",
+    )
+    extract.add_argument(
+        "--probe-tokens",
+        type=int,
+        nargs="?",
+        const=1,
+        default=None,
+        help=(
+            "measure tokens on N real extraction calls, print the projected daily "
+            "budget use for the configured sample, and exit without the sample run"
+        ),
+    )
+    extract.add_argument(
+        "--screen",
+        nargs="+",
+        default=None,
+        help=(
+            "screening comparison: run extraction.llm.screening_calls extractions on "
+            "each named model and report schema-validation failures, then exit"
+        ),
+    )
+    extract.add_argument(
+        "--no-field-list",
+        action="store_true",
+        help=(
+            "withhold the field keys from the prompt, so the model must name them "
+            "itself. Only for the measurement that separates key naming from schema "
+            "enforcement; never for a real run"
+        ),
+    )
+    extract.add_argument(
+        "--sample-size",
+        type=int,
+        default=None,
+        help=(
+            "override extraction.llm.sample_size. The draw is incremental, so a "
+            "smaller size is a subset of a larger one and the two stay paired"
+        ),
+    )
+    extract.add_argument(
+        "--label",
+        default=None,
+        help="name this run, so it writes results/extraction_*__<label>.csv",
+    )
 
     ocr_cmp = subparsers.add_parser(
         "eval-ocr", help="compare OCR engines on the test split, raw and preprocessed"
@@ -1100,6 +1198,297 @@ def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _extraction_config(config: Config, args: argparse.Namespace) -> Config:
+    """Apply the command line's LLM overrides to a copy of the config.
+
+    The shipped default is the offline mock, and it stays that way: a real
+    model is opted into on the command line, so a clone with no key cannot
+    accidentally spend a budget.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        A config with ``llm.*`` overridden where the command line said so.
+    """
+    overrides: dict[str, object] = {}
+    if args.provider:
+        overrides["provider"] = args.provider
+    if args.llm_model:
+        overrides["model"] = args.llm_model
+    if args.base_url:
+        overrides["base_url"] = args.base_url
+    if args.api_key_env:
+        overrides["api_key_env"] = args.api_key_env
+    if args.structured_mode:
+        overrides["structured_mode"] = args.structured_mode
+    if args.no_cache:
+        overrides["cache_enabled"] = False
+    if not overrides:
+        return config
+    return replace(config, llm=replace(config.llm, **overrides))
+
+
+def _extraction_scope(
+    config: Config, args: argparse.Namespace
+) -> tuple[pd.DataFrame, dict[str, dict[str, object]]]:
+    """Load the ground truth and select the transcripts to score.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        ``(selected transcripts, truth)``.
+    """
+    truth = extraction_eval.load_truth(config)
+    transcripts = TranscriptStore(transcript_path(config)).load()
+    manifest = pd.read_csv(config.paths.manifest_clean)
+    selected = extraction_eval.select_transcripts(
+        transcripts,
+        truth,
+        manifest,
+        split=args.split,
+        ocr_sources=args.ocr_source,
+        doc_limit=args.docs,
+    )
+    return selected, truth
+
+
+def _print_token_projection(
+    config: Config, args: argparse.Namespace, selected: pd.DataFrame, truth: dict
+) -> int:
+    """Measure tokens on real calls and project the budget, then stop.
+
+    PLAN.md requires a measured figure here rather than an estimate, because
+    the per-minute and per-day *token* ceilings -- not the request count -- are
+    what limit how many documents an evaluation can process.
+
+    Args:
+        config: Configuration, already carrying any LLM overrides.
+        args: Parsed arguments.
+        selected: Selected transcripts.
+        truth: Ground truth by document id.
+
+    Returns:
+        Process exit code.
+    """
+    calls = max(1, int(args.probe_tokens))
+    extractor = build_extractor(config, "llm", schema_mode=args.schema_mode)
+    one_per_doc = selected.drop_duplicates(subset=["doc_id"]).head(calls)
+    measured: list[tuple[int, int]] = []
+    for row in one_per_doc.itertuples(index=False):
+        record = truth[str(row.doc_id)]
+        result = extractor.extract(
+            ExtractionRequest(
+                doc_id=str(row.doc_id),
+                doc_type=str(record["doc_type"]),
+                text=str(row.text),
+                ocr_source=str(row.method),
+            )
+        )
+        measured.append((result.prompt_tokens or 0, result.completion_tokens or 0))
+        logger.info(
+            "token probe: doc=%s prompt=%s completion=%s valid=%s",
+            row.doc_id,
+            result.prompt_tokens,
+            result.completion_tokens,
+            result.schema_valid,
+        )
+
+    prompt = sum(p for p, _ in measured) / len(measured)
+    completion = sum(c for _, c in measured) / len(measured)
+    total = prompt + completion
+    sample = config.extraction.sample_size
+    limits = config.llm
+    print(f"\n  measured over {len(measured)} real call(s) to {config.llm.model}")
+    print(f"    prompt tokens per call:     {prompt:8.0f}")
+    print(f"    completion tokens per call: {completion:8.0f}")
+    print(f"    total per call:             {total:8.0f}")
+    print(f"\n  projected for a {sample}-document sample")
+    print(f"    tokens:   {total * sample:8.0f}")
+    print(f"    requests: {sample:8d}")
+    if limits.tokens_per_day:
+        share = total * sample / limits.tokens_per_day * 100.0
+        print(f"    share of the {limits.tokens_per_day}-token daily ceiling: {share:.1f}%")
+    if limits.tokens_per_minute:
+        per_minute = limits.tokens_per_minute / total
+        print(
+            f"    throughput ceiling: {per_minute:.1f} calls/min at "
+            f"{limits.tokens_per_minute} tokens/min "
+            f"=> at least {sample / per_minute:.0f} min for the sample"
+        )
+    print("\n  nothing else was run; drop --probe-tokens to run the sample.")
+    return EXIT_OK
+
+
+def _print_screening(config: Config, args: argparse.Namespace, selected, truth) -> int:
+    """Run the schema-validation screening comparison and report it.
+
+    Args:
+        config: Configuration with any overrides applied.
+        args: Parsed arguments.
+        selected: Selected transcripts.
+        truth: Ground truth by document id.
+
+    Returns:
+        Process exit code.
+    """
+    calls = config.extraction.screening_calls
+    rows = selected.drop_duplicates(subset=["doc_id"]).head(calls)
+    print(
+        f"\n  screening {len(args.screen)} model(s) on {len(rows)} extraction(s) each "
+        f"(schema_mode={args.schema_mode or config.extraction.schema_mode})"
+    )
+    print(f"\n  {'model':28} {'valid':>7} {'invalid':>8} {'exact':>18} {'tokens/call':>12}")
+    for model in args.screen:
+        cfg = replace(config, llm=replace(config.llm, model=model))
+        extractor = build_extractor(cfg, "llm", schema_mode=args.schema_mode)
+        valid = invalid = correct = fields = tokens = 0
+        for row in rows.itertuples(index=False):
+            record = truth[str(row.doc_id)]
+            result = extractor.extract(
+                ExtractionRequest(
+                    doc_id=str(row.doc_id),
+                    doc_type=str(record["doc_type"]),
+                    text=str(row.text),
+                    ocr_source=str(row.method),
+                )
+            )
+            if result.schema_valid:
+                valid += 1
+            else:
+                invalid += 1
+            tokens += (result.prompt_tokens or 0) + (result.completion_tokens or 0)
+            truth_fields = record["fields"]
+            for field in result.fields:
+                fields += 1
+                if (
+                    field.value is not None
+                    and field.value.strip() == str(truth_fields.get(field.key, "")).strip()
+                ):
+                    correct += 1
+        share = f"{correct}/{fields}" if fields else "n/a"
+        print(
+            f"  {model:28} {valid:7d} {invalid:8d} {share:>18} {tokens / max(1, len(rows)):12.0f}"
+        )
+    print(
+        f"\nSCREENING ONLY, n={len(rows)} extractions per model. Enough to reject a model\n"
+        "  that fails often; not enough to separate two that rarely do."
+    )
+    return EXIT_OK
+
+
+def _print_extraction_tables(results: pd.DataFrame, config: Config, label: str) -> None:
+    """Print the extraction tables and say what they are.
+
+    Args:
+        results: Long-format results.
+        config: Validated configuration.
+        label: Run label, for the written filenames.
+    """
+    extractors = sorted(results["extractor"].unique())
+    models = sorted(set(results["model"].dropna().unique()))
+    docs = results["doc_id"].nunique()
+    scope = (
+        f"{docs} documents x {results.groupby(['degradation', 'level']).ngroups} conditions "
+        f"x {results['ocr_source'].nunique()} OCR source(s)"
+    )
+    print(f"\n  extractor={'+'.join(extractors)} model={'+'.join(models) or 'n/a'}")
+    print(f"  scope: {scope}, {len(results)} field decisions")
+
+    print("\n  per OCR source")
+    print(extraction_eval.summarise(results, ["ocr_source"]).round(4).to_string(index=False))
+    print("\n  per document type")
+    print(extraction_eval.summarise(results, ["doc_type"]).round(4).to_string(index=False))
+    print("\n  per degradation and severity")
+    print(
+        extraction_eval.summarise(results, ["degradation", "level"]).round(4).to_string(index=False)
+    )
+    worst = extraction_eval.per_field(results).head(10)
+    print("\n  ten weakest fields (by recall)")
+    print(
+        worst[["doc_type", "field_key", "n_answered", "precision", "recall", "f1"]]
+        .round(4)
+        .to_string(index=False)
+    )
+
+    written = extraction_eval.write_results(config, results, label)
+    print()
+    for name, path in written.items():
+        print(f"  {name + ':':12} {path}")
+
+
+def command_eval_extraction(config: Config, args: argparse.Namespace) -> int:
+    """Score field extraction against the generator's supervision.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    config.paths.ensure_dirs()
+    effective = _extraction_config(config, args)
+    selected, truth = _extraction_scope(effective, args)
+
+    name = args.extractor or effective.extraction.extractor
+    sources = sorted(selected["method"].unique())
+    print(
+        f"\nExtracting from stored OCR transcripts: {selected['doc_id'].nunique()} "
+        f"{args.split}-split documents x {len(selected)} transcripts"
+    )
+    print(f"  ocr sources: {', '.join(sources)}")
+    print("  no OCR engine is called; this reads what eval-ocr already stored")
+
+    if args.probe_tokens is not None:
+        return _print_token_projection(effective, args, selected, truth)
+    if args.screen:
+        return _print_screening(effective, args, selected, truth)
+
+    if name == "llm":
+        selected = extraction_eval.sample_transcripts(
+            selected,
+            args.sample_size or effective.extraction.sample_size,
+            seed=effective.seed,
+        )
+        print(
+            f"  LLM sample: {len(selected)} transcripts over "
+            f"{selected['doc_id'].nunique()} documents, "
+            f"{selected['method'].nunique()} OCR sources, "
+            f"{selected.groupby(['degradation', 'level']).ngroups} conditions."
+        )
+        print("  A SAMPLE, not the test set. Every table below carries its n.")
+        if effective.llm.provider == "mock":
+            print(
+                "  provider=mock: plumbing only. No quality number from this run is\n"
+                "  reported, because a mock's output says nothing about a real model."
+            )
+
+    extractor = build_extractor(
+        effective,
+        name,
+        schema_mode=args.schema_mode,
+        name_fields=not args.no_field_list,
+    )
+    if args.no_field_list:
+        print("  the prompt does NOT name the field keys: a naming measurement, not a run")
+    bar = tqdm(total=len(selected), unit="doc", desc="extracting")
+    try:
+        results = extraction_eval.evaluate(
+            extractor, selected, truth, on_document=lambda _result: bar.update(1)
+        )
+    finally:
+        bar.close()
+
+    label = args.label or name
+    _print_extraction_tables(results, effective, label)
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -1113,6 +1502,7 @@ _COMMANDS = {
     "check-data": command_check_data,
     "llm-check": command_llm_check,
     "eval-ocr": command_eval_ocr,
+    "eval-extraction": command_eval_extraction,
     "train-classifier": command_train_classifier,
     "eval-classifier": command_eval_classifier,
 }

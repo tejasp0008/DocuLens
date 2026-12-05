@@ -236,3 +236,83 @@ def test_the_confidence_claim_that_blocks_the_escalation_rule_holds(readme, ocr_
     rho = cells["mean_confidence"].corr(cells["cer"], method="spearman")
     assert rho == pytest.approx(-0.09, abs=0.005), f"rho is now {rho:.4f}"
     assert abs(rho) < 0.5, "confidence now tracks CER; the escalation advice is stale"
+
+
+# ------------------------------------------- the field extraction section
+
+EXTRACTION_RULES = PROJECT_ROOT / "results" / "extraction_by_source__rules.csv"
+EXTRACTION_LLM = PROJECT_ROOT / "results" / "extraction_by_source__llm_strict.csv"
+
+
+def _f1(path: Path, source: str) -> float:
+    """F1 for one OCR source from an extraction summary."""
+    frame = pd.read_csv(path).set_index("ocr_source")
+    return float(frame.loc[source, "f1"])
+
+
+def test_the_quoted_extraction_f1_values_match_the_results(readme):
+    """Both headline F1s, each against the file it came from."""
+    for path, source, label in (
+        (EXTRACTION_RULES, "tesseract_raw", "rules"),
+        (EXTRACTION_LLM, "tesseract_raw", "llm"),
+    ):
+        if not path.is_file():
+            pytest.skip(f"{path.name} is absent; run `doculens eval-extraction`")
+        actual = _f1(path, source)
+        assert f"{actual:.4f}" in readme, (
+            f"the README no longer quotes the {label} F1 of {actual:.4f}"
+        )
+
+
+def test_the_readme_says_the_two_extraction_numbers_are_not_comparable(readme):
+    """The scopes differ by 38x; presenting them as a contest would mislead."""
+    flat = " ".join(readme.split())
+    assert "not comparable" in flat
+    assert "sample of 30" in flat
+
+
+def test_the_quoted_paired_comparison_matches_the_results(readme):
+    """The honest comparison: identical transcripts, both extractors."""
+    paired = PROJECT_ROOT / "results" / "extraction_long__rules_paired30.csv"
+    if not paired.is_file() or not EXTRACTION_LLM.is_file():
+        pytest.skip("the paired extraction comparison has not been run")
+    rules = pd.read_csv(paired)
+    llm = pd.read_csv(PROJECT_ROOT / "results" / "extraction_long__llm_strict.csv")
+    for frame, name in ((rules, "rules"), (llm, "llm")):
+        correct = int(frame["exact"].sum())
+        answered = int(frame["answered"].sum())
+        precision = correct / answered if answered else 0.0
+        recall = correct / len(frame) if len(frame) else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        assert f"{f1:.4f}" in readme, f"the README no longer quotes the paired {name} F1 {f1:.4f}"
+
+
+def test_the_quoted_field_decision_count_matches_the_long_results(readme):
+    """28,544 decisions, or the scope the README describes has changed."""
+    long_path = PROJECT_ROOT / "results" / "extraction_long__rules.csv"
+    if not long_path.is_file():
+        pytest.skip("results/extraction_long__rules.csv is absent")
+    rows = len(pd.read_csv(long_path))
+    flat = " ".join(readme.split())
+    assert f"{rows:,} field decisions" in flat
+
+
+def test_the_key_naming_claim_matches_the_measurement(readme):
+    """The 24-of-47 invented keys and the F1 that goes with them."""
+    unnamed = PROJECT_ROOT / "results" / "extraction_long__llm_unnamed.csv"
+    if not unnamed.is_file():
+        pytest.skip("the key-naming arm has not been run")
+    from doculens.eval.extraction_eval import _rates
+    from doculens.extraction.schemas import field_keys
+
+    frame = pd.read_csv(unnamed)
+    answered = frame[frame["answered"]]
+    known = set(field_keys("invoice")) | set(field_keys("claim_form"))
+    invented = len(set(answered["field_key"]) - known)
+    distinct = answered["field_key"].nunique()
+    f1 = float(_rates(frame)["f1"])
+    flat = " ".join(readme.split())
+    assert f"invents {invented} of {distinct} keys" in flat, (
+        f"the README no longer states the measured {invented} of {distinct} invented keys"
+    )
+    assert f"{f1:.4f}" in readme, f"the README no longer quotes the unnamed-prompt F1 {f1:.4f}"

@@ -337,6 +337,61 @@ handful of identifiers.
 
 ---
 
+## Field extraction
+
+Turning a transcript into `{"policy_number": "POL-KL-2025-993109", ...}`. Two
+extractors sit behind one Protocol and are chosen by `extraction.extractor`:
+
+```bash
+doculens eval-extraction                        # rules, whole test set, offline
+doculens eval-extraction --extractor llm \
+  --provider openai_compatible --llm-model openai/gpt-oss-20b \
+  --base-url https://api.groq.com/openai/v1 --api-key-env GROQ_API_KEY \
+  --structured-mode json_schema                 # a labelled sample
+doculens eval-extraction --extractor llm --probe-tokens 2   # measure, then stop
+```
+
+**It calls no OCR engine.** Extraction reads the transcripts `eval-ocr` already
+stored, so the whole test set — 18 documents × 16 conditions × 4 OCR sources,
+28,544 field decisions — is scored in about a second, and the LLM arm never
+pays to re-read a page.
+
+| extractor | scope | F1 | hallucination rate |
+| --- | --- | --- | --- |
+| `rules`, `tesseract_raw` | full test set | **0.8533** | 0.0 |
+| `llm` (gpt-oss-20b), `tesseract_raw` | sample of 30 | **0.8333** | 0.0 |
+
+The two numbers are **not comparable** — one is 1152 transcripts, the other is
+30. On the identical 30, the LLM leads 0.7767 to 0.7021. Every LLM table
+carries its model and its sample size, because thirty transcripts is a sample
+and nothing more.
+
+**Precision is `correct / answered`; recall is `correct / all ground-truth
+fields`.** Every document's supervision lists every field, so recall is also
+plain accuracy. An extractor that answers nothing scores precision 0, not 1.
+
+**A hallucination is a value that is not in the transcript**, found by
+searching the real text — never by asking the model where it looked. A model
+asked to cite its evidence will cite evidence for values it invented. A value
+that is merely *wrong* is counted separately: OCR misreads and invention need
+different fixes. The rules extractor's 0.0 is true by construction, since it
+can only copy substrings; the LLM's 0.0 is a measurement over 746 answered
+values.
+
+**Field keys are pinned, and that is what buys the accuracy.** Each document
+type has a Pydantic schema whose keys are the generator's, `extra="forbid"`,
+with a one-line description per field. Withhold those names from the prompt and
+the model invents 24 of 47 keys — `date_of_intimation` for `claim_date`,
+`policyholder_name` for `insured_name` — and F1 falls to 0.3344. Measured, not
+assumed; see `PLAN.md`.
+
+Document text reaches the model only inside the untrusted-data fence described
+under [Untrusted text](#untrusted-text), and the fence is not what the
+guarantee rests on: the response shape comes from the schema and the grounding
+from the transcript, so neither is negotiable by the document.
+
+---
+
 ## LLM layer
 
 Everything above the pipeline talks to one interface, `LLMClient`, and never to

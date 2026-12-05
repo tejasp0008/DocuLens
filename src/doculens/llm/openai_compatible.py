@@ -35,6 +35,7 @@ from doculens.llm.base import (
     Message,
 )
 from doculens.llm.client import BaseLLMClient, RawCompletion
+from doculens.llm.schema_tools import strict_schema
 from doculens.llm.transport import RETRYABLE_STATUS, Transport, UrllibTransport
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ class OpenAICompatibleClient(BaseLLMClient):
         api_key_env: str | None = None,
         api_key: str | None = None,
         structured_mode: str = "json_object",
+        reasoning_effort: str | None = None,
         timeout_s: float = 60.0,
         transport: Transport | None = None,
         require_key: bool = True,
@@ -73,6 +75,11 @@ class OpenAICompatibleClient(BaseLLMClient):
             api_key: Key supplied directly, used by tests. Takes precedence
                 over the environment variable.
             structured_mode: One of :data:`STRUCTURED_MODES`.
+            reasoning_effort: Provider-side reasoning budget, sent only when
+                set. The ``gpt-oss`` family spends completion tokens reasoning
+                before emitting content, and the per-minute token ceiling is
+                the binding constraint on an evaluation, so this is plumbed
+                through rather than left at the provider default.
             timeout_s: Per-request timeout.
             transport: HTTP transport; the stdlib one by default.
             require_key: Whether a missing key is an error. A local Ollama
@@ -91,6 +98,7 @@ class OpenAICompatibleClient(BaseLLMClient):
             )
         self.base_url = base_url.rstrip("/")
         self.structured_mode = structured_mode
+        self.reasoning_effort = reasoning_effort
         self.timeout_s = float(timeout_s)
         self._transport = transport or UrllibTransport()
         self._api_key_env = api_key_env
@@ -141,6 +149,9 @@ class OpenAICompatibleClient(BaseLLMClient):
             "temperature": float(options.get("temperature", self.temperature)),
             "max_tokens": int(options.get("max_tokens", self.max_tokens)),
         }
+        effort = options.get("reasoning_effort", self.reasoning_effort)
+        if effort:
+            payload["reasoning_effort"] = str(effort)
         if schema is None:
             return payload
 
@@ -150,7 +161,7 @@ class OpenAICompatibleClient(BaseLLMClient):
                 "type": "json_schema",
                 "json_schema": {
                     "name": schema.__name__,
-                    "schema": schema.model_json_schema(),
+                    "schema": strict_schema(schema.model_json_schema()),
                     "strict": True,
                 },
             }
