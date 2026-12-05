@@ -316,3 +316,20 @@ def test_the_key_naming_claim_matches_the_measurement(readme):
         f"the README no longer states the measured {invented} of {distinct} invented keys"
     )
     assert f"{f1:.4f}" in readme, f"the README no longer quotes the unnamed-prompt F1 {f1:.4f}"
+
+
+def test_the_quoted_held_out_f1_matches_the_val_results(readme):
+    """The held-out number must come from the val run, not the test run."""
+    path = PROJECT_ROOT / "results" / "extraction_by_source__rules_val.csv"
+    if not path.is_file():
+        pytest.skip("the held-out val extraction has not been run")
+    actual = _f1(path, "tesseract_raw")
+    assert f"{actual:.4f}" in readme, f"the README no longer quotes the held-out F1 of {actual:.4f}"
+
+
+def test_the_readme_labels_the_test_number_as_development(readme):
+    """A development number presented as held-out would overstate the result."""
+    flat = " ".join(readme.split())
+    assert "development number" in flat
+    assert "held out" in flat
+    assert "do not overfit" in flat

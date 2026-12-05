@@ -988,3 +988,71 @@ def claim_number_history(manifest: pd.DataFrame, upto_bundle_id: str) -> tuple[s
             break
         history.append(str(row.claim_number))
     return tuple(history)
+
+
+def document_manifest(config: Config, split: str | None = None) -> pd.DataFrame:
+    """Index the individual documents inside generated bundles.
+
+    The degraded-corpus manifest covers the 60 standalone documents and the
+    two layouts they use. The remaining three layouts -- ``pan_card``,
+    ``driving_licence`` and ``repair_estimate`` -- only ever appear inside
+    bundles, so extraction cannot be measured on them without an index of the
+    bundle documents themselves. This builds one in the same shape the OCR
+    harness already consumes, so the resumable comparison runs over bundle
+    pages with no new harness.
+
+    Each bundle carries one capture condition, applied to every page in it, so
+    the ``degradation`` and ``level`` columns come from the bundle rather than
+    from the filename.
+
+    Args:
+        config: Validated configuration.
+        split: Keep only this split, or ``None`` for all of them.
+
+    Returns:
+        One row per bundle document, with ``doc_id``, ``doc_type``, ``split``,
+        ``degradation``, ``level``, ``image``, ``txt``, ``json`` and
+        ``bundle_id``. ``image``, ``txt`` and ``json`` are repository-relative.
+
+    Raises:
+        FileNotFoundError: If the bundle manifest has not been generated.
+    """
+    manifest_path = config.paths.manifest_bundles
+    if not manifest_path.is_file():
+        raise FileNotFoundError(
+            f"no bundle manifest at {manifest_path}; run `doculens generate-bundles` first"
+        )
+    bundles = pd.read_csv(manifest_path)
+    if split is not None:
+        bundles = bundles[bundles["split"] == split]
+
+    root = config.paths.root
+    rows: list[dict[str, object]] = []
+    for bundle in bundles.itertuples(index=False):
+        directory = root / str(bundle.directory)
+        for payload in sorted(directory.glob(f"{bundle.bundle_id}_d*.json")):
+            doc_id = payload.stem
+            image, text = directory / f"{doc_id}.png", directory / f"{doc_id}.txt"
+            if not image.is_file() or not text.is_file():
+                logger.warning("bundle document %s is missing its image or text", doc_id)
+                continue
+            record = json.loads(payload.read_text(encoding="utf-8"))
+            rows.append(
+                {
+                    "doc_id": doc_id,
+                    "doc_type": str(record.get("doc_type", "unknown")),
+                    "split": str(bundle.split),
+                    "degradation": str(bundle.degradation),
+                    "level": int(bundle.level),
+                    "image": str(image.relative_to(root)),
+                    "txt": str(text.relative_to(root)),
+                    "json": str(payload.relative_to(root)),
+                    "bundle_id": str(bundle.bundle_id),
+                }
+            )
+    if not rows:
+        raise FileNotFoundError(
+            f"no bundle documents found for split={split!r} under {config.paths.bundles_dir}"
+        )
+    frame = pd.DataFrame(rows)
+    return frame.sort_values(["doc_id"]).reset_index(drop=True)

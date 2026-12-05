@@ -35,8 +35,15 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
-DOC_TYPES = ("claim_form", "invoice")
-"""Document types the generator produces, and therefore the ones with schemas."""
+DOC_TYPES = ("claim_form", "invoice", "repair_estimate", "pan_card", "driving_licence")
+"""Document types the generator produces, and therefore the ones with schemas.
+
+``claim_form`` and ``invoice`` are the only two in the standalone corpus.
+``pan_card`` and ``driving_licence`` appear only inside claim bundles, and
+``repair_estimate`` appears only in the classifier corpus -- which stores
+images and no field supervision, so it has a schema here but no scored
+documents. See PLAN.md.
+"""
 
 
 FIELD_DESCRIPTIONS: dict[str, dict[str, str]] = {
@@ -93,6 +100,52 @@ FIELD_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "warranty_months": "Parts warranty period, including its unit.",
         "delivery_date": "Date the vehicle is delivered, as printed (DD/MM/YYYY).",
         "service_advisor": "Name of the service advisor.",
+    },
+    "repair_estimate": {
+        "estimate_number": "Estimate reference, e.g. EST/2026/18290.",
+        "estimate_date": "Date the estimate was raised, as printed (DD/MM/YYYY).",
+        "validity_days": "How long the estimate stays valid, including its unit.",
+        "workshop_city": "City of the workshop that assessed the vehicle.",
+        "customer_name": "Full name of the customer.",
+        "policy_number": "Insurance policy number quoted on the estimate.",
+        "claim_number": "Claim reference quoted on the estimate.",
+        "insurer_name": "Name of the insurance company, not the workshop.",
+        "vehicle_registration": "Vehicle registration plate, e.g. MH 02 CG 4811.",
+        "vehicle_make_model": "Make and model together, as one string.",
+        "odometer_km": "Odometer reading, including its unit.",
+        "nature_of_loss": "Short description of the damage assessed.",
+        "panels_affected": "Count of body panels affected, as a number.",
+        "labour_estimate": "Estimated labour charge, with its currency prefix.",
+        "parts_estimate": "Estimated parts cost, with its currency prefix.",
+        "total_estimate": "Total estimated cost, with its currency prefix.",
+        "assessor_name": "Full name of the person who assessed the damage.",
+        "assessment_status": "Status of the assessment, e.g. 'Surveyed - Approved'.",
+    },
+    "pan_card": {
+        "account_number": "Ten-character taxpayer account number, e.g. XWYUS6928P.",
+        "record_type": "Category of taxpayer, e.g. 'Individual'.",
+        "issue_date": "Date the record was issued, as printed (DD/MM/YYYY).",
+        "record_status": "Status of the record, e.g. 'Active'.",
+        "holder_name": "Name of the record holder, printed in capitals.",
+        "guardian_name": "Parent or guardian of the holder, printed in capitals.",
+        "date_of_birth": "Holder's date of birth, as printed (DD/MM/YYYY).",
+        "issuing_office": "Name of the office that issued the record.",
+        "verification_reference": "Verification reference, e.g. VR4218673856.",
+    },
+    "driving_licence": {
+        "licence_number": "Licence number, e.g. TS-08-2018-5229303.",
+        "issue_date": "Date the licence was issued, as printed (DD/MM/YYYY).",
+        "valid_till": "Date the licence expires, as printed (DD/MM/YYYY).",
+        "vehicle_classes": "Vehicle classes the holder may drive, as printed.",
+        "holder_name": "Name of the licence holder, printed in capitals.",
+        "guardian_name": "Parent of the holder, printed in capitals.",
+        "date_of_birth": "Holder's date of birth, as printed (DD/MM/YYYY).",
+        "blood_group": "Blood group, e.g. O+.",
+        "address_line": "Street address of the holder, without city or PIN.",
+        "city": "City of the holder's address.",
+        "pincode": "Six-digit postal PIN code.",
+        "endorsements": "Endorsements on the licence, or 'None'.",
+        "issuing_office": "Name of the licensing office that issued it.",
     },
 }
 """``doc_type -> field key -> one-line description`` shown to the model.

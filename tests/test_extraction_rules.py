@@ -346,3 +346,166 @@ def test_an_unknown_document_type_is_refused(extractor):
     """Better than silently returning nothing for a type with no rules."""
     with pytest.raises(SchemaError, match="no extraction rules"):
         _extract(extractor, INVOICE, "mortgage_deed")
+
+
+# ----------------------------------------------- the three bundle-only layouts
+
+PAN_CARD = """BHARAT TAXPAYER IDENTITY AUTHORITY (FICTIONAL)
+TAXPAYER IDENTITY RECORD
+SPECIMEN - SYNTHETIC RECORD, NOT A VALID IDENTITY DOCUMENT
+ACCOUNT DETAILS
+Account Number: XWYUS6928P
+Record Type: Individual
+Date of Issue: 17/11/2024
+Record Status: Active
+HOLDER DETAILS
+Name: DIYA SARAF
+Parent or Guardian Name: VASATIKA BARIA
+Date of Birth: 14/11/1960
+Issuing Office: Giridih Regional Office
+VERIFICATION
+Verification Reference: VR4218673856
+"""
+
+DRIVING_LICENCE = """REGIONAL TRANSPORT AUTHORITY (FICTIONAL) - TS
+DRIVING LICENCE RECORD
+SPECIMEN - SYNTHETIC RECORD, NOT A VALID IDENTITY DOCUMENT
+LICENCE DETAILS
+Licence Number: TS-08-2018-5229303
+Date of Issue: 22/08/2018
+Valid Till: 04/11/2030
+Classes of Vehicle: LMV, TRANS
+HOLDER DETAILS
+Name: YASH KULKARNI
+Son or Daughter of: VIVAAN GOLLA
+Date of Birth: 20/01/1957
+Blood Group: O+
+Address: 07, Pant Chowk
+City: Sambalpur
+PIN Code: 833994
+ENDORSEMENTS
+Endorsements: None
+Issuing Office: North Dumdum Licensing Office
+"""
+
+
+def test_the_pan_card_fixture_is_read_completely(extractor):
+    """All nine fields, including the bare `Name:` label."""
+    fields = _extract(extractor, PAN_CARD, "pan_card")
+    expected = {
+        "account_number": "XWYUS6928P",
+        "record_type": "Individual",
+        "issue_date": "17/11/2024",
+        "record_status": "Active",
+        "holder_name": "DIYA SARAF",
+        "guardian_name": "VASATIKA BARIA",
+        "date_of_birth": "14/11/1960",
+        "issuing_office": "Giridih Regional Office",
+        "verification_reference": "VR4218673856",
+    }
+    assert {key: fields[key].value for key in expected} == expected
+
+
+def test_the_driving_licence_fixture_is_read_completely(extractor):
+    """All thirteen fields, including two different dates and a bare `Name:`."""
+    fields = _extract(extractor, DRIVING_LICENCE, "driving_licence")
+    expected = {
+        "licence_number": "TS-08-2018-5229303",
+        "issue_date": "22/08/2018",
+        "valid_till": "04/11/2030",
+        "vehicle_classes": "LMV, TRANS",
+        "holder_name": "YASH KULKARNI",
+        "guardian_name": "VIVAAN GOLLA",
+        "date_of_birth": "20/01/1957",
+        "blood_group": "O+",
+        "address_line": "07, Pant Chowk",
+        "city": "Sambalpur",
+        "pincode": "833994",
+        "endorsements": "None",
+        "issuing_office": "North Dumdum Licensing Office",
+    }
+    assert {key: fields[key].value for key in expected} == expected
+
+
+def test_a_bare_name_label_is_not_confused_with_the_guardian(extractor):
+    """`Name:` and `Parent or Guardian Name:` both end in "Name".
+
+    Matching on a suffix, or on containment, would make these one field. The
+    label token is compared whole, which is why they stay distinct.
+    """
+    fields = _extract(extractor, PAN_CARD, "pan_card")
+    assert fields["holder_name"].value == "DIYA SARAF"
+    assert fields["guardian_name"].value == "VASATIKA BARIA"
+
+
+def test_two_dates_on_one_licence_are_not_swapped(extractor):
+    """`Date of Issue` and `Valid Till` both match the date pattern."""
+    fields = _extract(extractor, DRIVING_LICENCE, "driving_licence")
+    assert fields["issue_date"].value == "22/08/2018"
+    assert fields["valid_till"].value == "04/11/2030"
+    assert fields["date_of_birth"].value == "20/01/1957"
+
+
+def test_the_specimen_banner_is_never_reported_as_a_field(extractor):
+    """It is in the transcript on purpose; it must not become a value."""
+    for text, doc_type in ((PAN_CARD, "pan_card"), (DRIVING_LICENCE, "driving_licence")):
+        fields = _extract(extractor, text, doc_type)
+        values = [f.value for f in fields.values() if f.value]
+        assert not any("SPECIMEN" in value for value in values)
+
+
+def test_the_repair_estimate_fixture_is_read_completely(extractor):
+    """`repair_estimate` has no documents on disk, so its rules are pinned here.
+
+    The layout exists in the generator and appears in the classifier corpus,
+    which stores images and no field supervision. Without this test its rules
+    would be entirely unexercised.
+    """
+    text = """PRECISION CAR CARE CENTRE
+REPAIR ESTIMATE - MOTOR CLAIM
+ESTIMATE DETAILS
+Estimate Number: EST/2026/18290
+Estimate Date: 01/07/2026
+Estimate Valid For: 30 days
+Workshop City: Panipat
+CUSTOMER AND POLICY
+Customer Name: Udant Dewan
+Policy Number: POL-KA-2024-776647
+Claim Number: CLM/2022/9906821
+Insurer: SANGAM GENERAL ASSURANCE LTD.
+VEHICLE
+Registration Number: MH 02 CG 4811
+Make and Model: Toyota Etios
+Odometer Reading: 159015 km
+ASSESSED DAMAGE
+Nature of Loss: Front bumper and headlamp damage
+Panels Affected: 5
+Estimated Labour: INR 8,496.03
+Estimated Parts: INR 1,45,994.31
+Total Estimated Cost: INR 1,54,490.34
+ASSESSMENT
+Assessed By: Gagan Sami
+Assessment Status: Surveyed - Approved
+"""
+    fields = _extract(extractor, text, "repair_estimate")
+    expected = {
+        "estimate_number": "EST/2026/18290",
+        "estimate_date": "01/07/2026",
+        "validity_days": "30 days",
+        "workshop_city": "Panipat",
+        "customer_name": "Udant Dewan",
+        "policy_number": "POL-KA-2024-776647",
+        "claim_number": "CLM/2022/9906821",
+        "insurer_name": "SANGAM GENERAL ASSURANCE LTD.",
+        "vehicle_registration": "MH 02 CG 4811",
+        "vehicle_make_model": "Toyota Etios",
+        "odometer_km": "159015 km",
+        "nature_of_loss": "Front bumper and headlamp damage",
+        "panels_affected": "5",
+        "labour_estimate": "INR 8,496.03",
+        "parts_estimate": "INR 1,45,994.31",
+        "total_estimate": "INR 1,54,490.34",
+        "assessor_name": "Gagan Sami",
+        "assessment_status": "Surveyed - Approved",
+    }
+    assert {key: fields[key].value for key in expected} == expected

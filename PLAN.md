@@ -349,12 +349,19 @@ value for every field it cannot find. It does not here, because optionality
 lives in the *type* (`str | None` → `anyOf: [string, null]`) rather than in
 `required`, so "not on the page" stays expressible as `null`.
 
-### Rules extractor — full test set, 2026-12-05
+### Rules extractor — test split, 2026-12-05 — DEVELOPMENT NUMBERS
+
+**These are development numbers, not held-out ones.** The rules were written
+and debugged while scoring these same 18 test documents: three bugs were found
+and fixed against them (`_SECTION` swallowing uppercase values, a stray `.`
+beating the real value, two fields claiming one line). A number measured on
+the data used to debug is optimistic by an unknown amount, so it is labelled
+everywhere it appears. The held-out figure is in Session 4b.
 
 1152 transcripts, 18 documents x 16 conditions x 4 OCR sources,
 **28,544 field decisions**. Deterministic, free, no key.
 
-| OCR source | precision | recall | F1 | hallucination |
+| OCR source | precision | recall | F1 (development) | hallucination |
 | --- | --- | --- | --- | --- |
 | `tesseract_raw` | 0.9155 | 0.7990 | **0.8533** | 0.0 |
 | `tesseract_pipeline_full` | 0.7626 | 0.7581 | 0.7604 | 0.0 |
@@ -504,6 +511,391 @@ already make possible at no OCR cost.
   input for extraction. Left as the default deliberately; changing it is a
   Session 7 decision about which transcript each field should come from.
 
+## Session 4b — Extraction hardening
+
+Hardening only: no Groq budget was spent, and Session 5 was not started.
+Everything here reads transcripts already on disk or produces new ones with
+the existing resumable harness.
+
+- [x] Session 4 confirmed committed at `d46ab07`, clean tree, 619 tests, ruff clean.
+- [x] The Session 3a-fix outputs printed in full: comparison table with CER,
+      WER, field accuracy and runtimes; confidence per degradation and
+      severity; confidence-against-CER correlation stated plainly.
+- [x] Tesseract timed alone in a fresh process with no PaddleOCR loaded, next
+      to the in-run figure. **This resolved the open timing question** and
+      corrected a methodological error of mine.
+- [x] Rules frozen at `d46ab07` **before** val was transcribed, verified
+      byte-identical afterwards; val split OCR'd (384 calls) and scored once.
+      Test numbers relabelled **development** in PLAN.md and the README.
+- [x] Schemas and rules for `repair_estimate`, `pan_card` and
+      `driving_licence`, with a drift check that reaches all five layouts by
+      going to the generator rather than to disk.
+- [x] Bundle pages OCR'd (414 calls) and scored: 9,522 field decisions over
+      four layouts. `repair_estimate` has no supervision anywhere and is
+      reported as unscored.
+- [x] Amount reliability across every dataset and OCR source; two Session 7
+      ESCALATE notes added.
+- [x] Structured-output mode recorded per experiment arm; the 30-transcript
+      sample's exact composition recorded; the hallucination metric's blind
+      spot quantified.
+- [x] 46 new tests (665 total), offline, no network, no API key.
+
+
+### HELD-OUT CHECK: the rules extractor on the val split
+
+**Why this exists.** The rules were written and debugged against the 18 test
+documents, and three bugs were found and fixed against them. A number measured
+on the data used for debugging is optimistic by an unknown amount, so 0.8533
+is a *development* figure and is labelled as such everywhere.
+
+Procedure, in this order: the rules were frozen and committed (`d46ab07`)
+**before** any val page was OCR'd; the val split was then transcribed with the
+existing resumable harness (`eval-ocr --split val --engines tesseract`, 384
+calls, 12 documents x 16 conditions x 2 methods); extraction was scored once.
+**No rule was edited after seeing val.** Verified mechanically rather than
+asserted: `CLAIM_FORM_RULES`, `INVOICE_RULES` and every shared function on the
+extraction path (`label_token`, `_strip_label_suffix`, `split_lines`,
+`_known_labels`, `_is_value_line`, `_neighbour_values`, `_value_from`,
+`RulesExtractor`) are byte-identical to the frozen commit.
+
+PaddleOCR was left out: adding `paddleocr_raw` to the val run projected at
+about 24 further minutes on top, and the comparison it would support is
+already made on the test split.
+
+| OCR source | n fields | precision | recall | **F1 (held out)** | F1 (development) |
+| --- | --- | --- | --- | --- | --- |
+| `tesseract_raw` | 4864 | 0.9239 | 0.8061 | **0.8610** | 0.8533 |
+| `tesseract_pipeline_full` | 4864 | 0.8088 | 0.8037 | **0.8062** | 0.7604 |
+
+**The held-out figure is higher, and that is composition, not generalisation.**
+The val split is 68.4% claim-form fields against the test split's 40.8%, and
+claim forms are the easier layout. Controlling for document type is the
+comparison that means anything:
+
+| doc type | OCR source | development | held out | delta |
+| --- | --- | --- | --- | --- |
+| `claim_form` | `tesseract_raw` | 0.8590 | 0.8645 | **+0.0055** |
+| `claim_form` | `tesseract_pipeline_full` | 0.8496 | 0.8510 | **+0.0014** |
+| `invoice` | `tesseract_raw` | 0.8494 | 0.8534 | **+0.0040** |
+| `invoice` | `tesseract_pipeline_full` | 0.6990 | 0.7093 | **+0.0103** |
+
+Every cell is within +0.011, and all four move *up*. **The rules do not
+overfit the test split**, which is the question this check was asked to
+answer. The honest reading of the headline pair is that 0.8533 and 0.8610 are
+the same number measured on two different document mixes, and the per-type
+figures are the ones to quote.
+
+**No bug was exposed, so the session continued.** Val did reproduce the
+test-split failure mode exactly, now on unseen data:
+
+| condition | `tesseract_raw` | `tesseract_pipeline_full` |
+| --- | --- | --- |
+| `none` 0 | 0.9967 | 0.7993 |
+| `blur` 3 | 1.0000 | 0.5092 |
+| `lowlight` 2 | **0.0000** | 0.7895 |
+| `lowlight` 3 | **0.0000** | 0.7928 |
+| `skew` 3 | 0.4185 | 0.8325 |
+
+Raw Tesseract is near-perfect on twelve of sixteen conditions and **collapses
+to zero on `lowlight` 2 and 3**, where the pipeline holds at 0.79. That is the
+whole case for preprocessing, and the whole case against applying it
+everywhere: outside those cells the pipeline costs 0.15 to 0.49 F1.
+
+Held-out amount reliability, same shape as the test split:
+
+| OCR source | n | exact | within 1% | off by >10x |
+| --- | --- | --- | --- | --- |
+| `tesseract_raw` | 558 | 0.8835 | 0.9158 | 0.0197 |
+| `tesseract_pipeline_full` | 640 | 0.3047 | 0.9359 | 0.0594 |
+
+### Three more layouts have schemas; one of them has no documents to score
+
+`repair_estimate`, `pan_card` and `driving_licence` now have Pydantic schemas
+(18, 9 and 13 fields), descriptions on every field, and rules. The drift check
+had to be extended to reach them: `check_against_truth` compares the declared
+keys against supervision found on disk, and that cannot see
+`repair_estimate` at all.
+
+**Where each layout actually lives, which is not uniform:**
+
+| layout | where | field supervision | scored this session |
+| --- | --- | --- | --- |
+| `claim_form` | standalone corpus + bundles | yes | yes |
+| `invoice` | standalone corpus + bundles | yes | yes |
+| `pan_card` | **bundles only** | yes, beside the page | yes |
+| `driving_licence` | **bundles only** | yes, beside the page | yes |
+| `repair_estimate` | **classifier corpus only** | **none** | **no** |
+
+`data/classify` stores page images and `classes.json` and nothing else, so
+`repair_estimate` has no `fields` JSON anywhere in the repository. **No F1 is
+reported for it, and none is claimed.** Its schema and rules are instead
+pinned by a fixture test built from the generator's own layout, and the
+generator-derived drift check covers it, so a drifted key still fails loudly.
+Getting a real number for it needs `repair_estimate` documents generated with
+their supervision — a data change, deliberately not made in a hardening
+session.
+
+Two consequences for the harness, both small and both now covered by tests:
+
+- The OCR comparison hardcoded `data/clean/<doc_id>.json` for supervision, so
+  every bundle page silently scored `field_accuracy = nan`. A manifest may now
+  name its own `json` column.
+- `doculens.data.bundles.document_manifest` indexes bundle pages into the same
+  shape the resumable comparison already consumes, so `eval-ocr --source
+  bundles` needed no new harness. The capture condition comes from the bundle,
+  not the filename, because every page in a bundle shares one condition.
+
+### RESOLVED: the timing discrepancy, and a methodological error of mine
+
+Session 3a-fix left this open after I gave three wrong causes. The resolution
+needed two measurements, both controlled.
+
+**1. The machine's throughput varies by ~2.2x between measurement windows.**
+The same `--probe 5`, same images, same code:
+
+| when | `tesseract_raw` | `paddleocr_raw` |
+| --- | --- | --- |
+| 14:39 window | 793 ms | 3553 ms |
+| 19:12 window | 1789 ms | 7591 ms |
+
+The committed run's figures (2375 / 6894 ms) sit in the slow regime. **The
+probe was never biased**; absolute timings on this machine are only
+comparable within one window. The cause of the swing is still unidentified --
+it is not thermal in the obvious direction (the fast window came *after* 92
+minutes of full load), not contention from my own work, and not `nohup`'s
+nice value, all measured in Session 3a-fix.
+
+**2. Fork cost is real, ~1.38x, and I wrongly declared it dead.** One process,
+one window, same five images, only the resident footprint changed:
+
+| Tesseract | mean | peak RSS |
+| --- | --- | --- |
+| before PaddleOCR exists | **1292 ms** | 123 MB |
+| after PaddleOCR has run | **1787 ms** | 2190 MB |
+
+Tesseract runs as a subprocess, and forking from a 2.19 GB parent costs 38%
+more than forking from 123 MB. So the `warm_engines` fix in `f5b5cb8` was
+right on its own terms: it charges Tesseract at the rate the real run pays.
+
+**My error, recorded because it is the instructive part.** I retracted the
+fork-cost explanation on the strength of "the warmed probe made Tesseract
+*faster* (1145 → 793 ms)". That compared a cold probe in one window against a
+warm probe in another, and the 2.2x window effect swamped the 1.38x fork
+effect and inverted its sign. Two hypotheses were in play and I varied two
+things at once. The replacement note was more honest about uncertainty but
+still wrong about the mechanism.
+
+Also measured, as asked: **Tesseract alone in a fresh process with PaddleOCR
+never imported: 1292-1334 ms** (`tesseract_raw`), against **2375 ms** in the
+committed run. Importing `paddleocr` without constructing it costs nothing
+(1334 ms, RSS 538 MB); *running* it is what moves RSS to 2.2 GB and the
+timing to 1787 ms. One dead end worth recording: importing `paddleocr` does
+set `OMP_NUM_THREADS=1`, and Tesseract uses OpenMP, so that looked like the
+mechanism -- but forcing the variable to 1 or to 10 with no paddle present
+changes nothing (1300 vs 1306 ms). Not the cause.
+
+### Confidence against CER, restated plainly
+
+From the committed 1152-call run. Spearman rho over the 16 condition cells:
+
+| method | confidence range | span | rho | verdict |
+| --- | --- | --- | --- | --- |
+| `tesseract_raw` | 79.91 - 94.89 | 14.98 | -0.86 | tracks CER |
+| `tesseract_pipeline_full` | 87.86 - 93.84 | 5.98 | -0.09 | moves, does **not** track |
+| `paddleocr_pipeline_full` | 95.15 - 98.31 | 3.16 | -0.62 | **flat** |
+| `paddleocr_raw` | 96.94 - 99.55 | 2.61 | -0.48 | **flat** |
+
+**Plainly: confidence is flat for both PaddleOCR methods** -- 2.6 and 3.2
+points across every capture condition, clean to severe. On
+`tesseract_pipeline_full`, the configured headline method, it moves 6 points
+but at rho -0.09, which is no relationship at all. Only raw Tesseract both
+moves and tracks. A confidence threshold alone cannot drive Session 7's
+"unreadable document" ESCALATE rule.
+
+### FOUND: CER and field accuracy disagree, and for PaddleOCR they are unrelated
+
+| method | CER | rank by CER | field accuracy | rank by field acc |
+| --- | --- | --- | --- | --- |
+| `tesseract_pipeline_full` | 0.0089 | **1** | 0.7672 | **3** |
+| `tesseract_raw` | 0.0749 | 2 | 0.8790 | 1 |
+| `paddleocr_raw` | 0.1704 | 3 | 0.8480 | 2 |
+| `paddleocr_pipeline_full` | 0.2259 | 4 | 0.7480 | 4 |
+
+`paddleocr_raw` has **19.2x the CER** of `tesseract_pipeline_full` (0.1704 vs
+0.0089) and yet **recovers more field values** (0.8480 vs 0.7672). Within each
+method, over its 16 conditions:
+
+| method | rho(CER, field accuracy) |
+| --- | --- |
+| `tesseract_pipeline_full` | **-0.956** |
+| `tesseract_raw` | **-0.892** |
+| `paddleocr_raw` | +0.082 |
+| `paddleocr_pipeline_full` | +0.062 |
+
+**For Tesseract the two metrics agree almost perfectly; for PaddleOCR they are
+uncorrelated.** So on PaddleOCR output a CER figure says nothing about whether
+the field values survived, and choosing an engine on CER alone would have
+picked `tesseract_pipeline_full` -- the method that destroys decimal points.
+
+### Extraction over bundle documents — pan_card and driving_licence scored
+
+`eval-ocr --source bundles --split test --engines tesseract`, 414 calls over
+207 bundle pages, 12 conditions, then extraction over the stored transcripts:
+**9,522 field decisions**. These pages were never used to debug the rules, so
+the two identity layouts are held out by construction.
+
+| document type | n fields | precision | recall | F1 |
+| --- | --- | --- | --- | --- |
+| `pan_card` | 324 | 0.9619 | 0.9352 | **0.9484** |
+| `claim_form` | 4784 | 0.8877 | 0.8000 | 0.8416 |
+| `driving_licence` | 286 | 0.9000 | 0.7867 | 0.8396 |
+| `invoice` | 4128 | 0.7927 | 0.7141 | 0.7514 |
+| `repair_estimate` | — | — | — | **no documents exist** |
+
+Per OCR source: `tesseract_raw` 0.8426, `tesseract_pipeline_full` 0.7733.
+
+By degradation, with n, because several cells are thin:
+
+| degradation | claim_form | driving_licence | invoice | pan_card |
+| --- | --- | --- | --- | --- |
+| `none` | 0.909 (n=2756) | 0.962 (n=78) | 0.826 (n=2448) | 0.962 (n=234) |
+| `jpeg` | 0.929 (n=312) | 0.949 (n=78) | 0.901 (n=192) | 0.944 (n=18) |
+| `noise` | 0.923 (n=52) | — | 0.854 (n=48) | 1.000 (n=18) |
+| `blur` | 0.897 (n=156) | — | 0.787 (n=144) | — |
+| `skew` | 0.780 (n=468) | 0.699 (n=78) | 0.690 (n=384) | 1.000 (n=18) |
+| `lowlight` | 0.596 (n=1040) | 0.641 (n=52) | 0.472 (n=912) | 0.794 (n=36) |
+
+**The thin cells must not be read as results.** Bundle conditions are not
+balanced -- 120 of 207 pages are clean, and the identity layouts have 18 to 78
+field decisions per condition, so a single page moves a cell by several
+points. `pan_card` at 1.000 under `noise` and `skew` is one page each.
+
+**One apparent reversal, which is composition again.** Averaged over its
+pages, `driving_licence` is far better under the pipeline (0.9544) than raw
+(0.7092) -- the opposite of every other layout. Per condition it is the same
+story as everywhere else:
+
+| `driving_licence` | `tesseract_raw` | `tesseract_pipeline_full` |
+| --- | --- | --- |
+| `none` 0 | 0.974 | 0.949 |
+| `jpeg` 2 | 0.974 | 0.923 |
+| `lowlight` 2 | **0.000** | 0.923 |
+| `lowlight` 3 | **0.000** | 1.000 |
+| `skew` 3 | 0.377 | 0.987 |
+
+Raw wins where the page is readable and collapses to zero on `lowlight` 2-3,
+exactly as on the standalone corpus. The average flips only because 30% of
+`driving_licence` pages are `skew` 3 and 20% are `lowlight`. `pan_card` shows
+the same shape (raw 0.991 clean, 0.000 on `lowlight` 3).
+
+**So the pattern is uniform across all four scored layouts**: raw Tesseract is
+the better input on readable pages, and useless on severe lowlight, where the
+pipeline rescues it. Which transcript to trust is a per-page decision, not a
+per-corpus one -- which is what the Session 7 notes now say.
+
+### Amount reliability — rules extractor, test split (DEVELOPMENT)
+
+Every answered amount field parsed to a number and compared with the printed
+figure:
+
+| dataset | OCR source | n | exact | within 1% | **off by >10x** | median ratio |
+| --- | --- | --- | --- | --- | --- | --- |
+| test (dev) | `tesseract_raw` | 1117 | 0.8997 | 0.9338 | **0.0242** | 1.000 |
+| test (dev) | `tesseract_pipeline_full` | 1280 | 0.2961 | 0.9383 | 0.0578 | 1.000 |
+| test (dev) | `paddleocr_raw` | 1074 | 0.4972 | 0.7160 | 0.2179 | 1.000 |
+| test (dev) | `paddleocr_pipeline_full` | 1125 | 0.1591 | 0.3822 | **0.5911** | **0.001** |
+| val (held out) | `tesseract_raw` | 558 | 0.8835 | 0.9158 | 0.0197 | 1.000 |
+| val (held out) | `tesseract_pipeline_full` | 640 | 0.3047 | 0.9359 | 0.0594 | 1.000 |
+| bundles (test) | `tesseract_raw` | 562 | 0.9395 | 0.9573 | 0.0178 | 1.000 |
+| bundles (test) | `tesseract_pipeline_full` | 700 | 0.1629 | 0.9371 | 0.0586 | 1.000 |
+
+The pattern reproduces on held-out and bundle data: raw Tesseract reads an
+amount exactly 88-94% of the time, the pipeline 16-30%, and the pipeline's
+share of order-of-magnitude errors is 2.4-3.3x raw's. PaddleOCR with the
+pipeline is the only configuration where amounts are unusable outright.
+
+Two different failures, as in Session 4: Tesseract+pipeline loses the paise
+(exactness collapses, magnitude survives at 93.8% within 1%); PaddleOCR
++pipeline loses the magnitude (59.1% off by more than 10x, median ratio
+0.001 -- a thousandfold error).
+
+### The hallucination metric's blind spot, quantified
+
+`hallucination_rate = 0.0` for the rules extractor is **true by construction,
+not a quality result**: the extractor can only copy substrings of the
+transcript, so every value it reports is necessarily present in it. The
+property is asserted in a test so the figure means something, and it must
+never be quoted as evidence that extraction is reliable.
+
+What it does **not** detect is a real value assigned to the **wrong field**.
+Counting answered-but-wrong values that are some *other* field's correct value
+on the same page:
+
+| OCR source | wrong answers | another field's value | share |
+| --- | --- | --- | --- |
+| `paddleocr_raw` | 1895 | 884 | **46.7%** |
+| `paddleocr_pipeline_full` | 2161 | 433 | 20.0% |
+| `tesseract_pipeline_full` | 1684 | 0 | 0.0% |
+| `tesseract_raw` | 526 | 0 | 0.0% |
+
+**1317 field values were another field's value, and every one counts as
+grounded.** It is concentrated entirely in PaddleOCR, whose detached-value
+layout makes misassignment the dominant error, and it is zero for Tesseract.
+A metric that reports 0.0 hallucination on `paddleocr_raw` while 46.7% of its
+wrong answers are mislabelled real values is measuring the wrong thing on its
+own. Field-level exact match is what catches these; the two are needed
+together.
+
+### Structured-output mode per arm of the key-constraint experiment
+
+PLAN.md previously gave the three arms' F1 without saying which provider mode
+each used, which matters because the modes fail differently.
+
+| arm | prompt names keys | schema | `structured_mode` | n calls | invented keys | F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| strict | yes | `strict_model` | `json_schema` | 30 | 0 | 0.7767 |
+| loose | yes | `LooseExtraction` | `json_schema` | 10 | 0 | 0.7720 |
+| strict (paired subset) | yes | `strict_model` | `json_schema` | 10 | 0 | 0.7720 |
+| unnamed | **no** | `LooseExtraction` | **`json_object`** | 5 | 24 of 47 | **0.3344** |
+
+The unnamed arm had to drop to `json_object`, and that is itself a result: with
+`json_schema` enforcement on, withholding the key names made the model return
+a bare JSON array instead of the object, and Groq rejected the request with
+HTTP 400 before any key could be inspected. So the unnamed arm differs from
+the others in **two** ways, not one -- no key names *and* no provider-side
+enforcement -- and its 0.3344 should not be read as isolating the key names
+alone. What it does show directly is the key drift: 24 invented names out of
+47 distinct, and 63 of 126 answered rows carrying a key nothing can match.
+
+### Exact composition of the 30-transcript LLM sample
+
+`openai/gpt-oss-20b`, `schema_mode: strict`, `structured_mode: json_schema`,
+`reasoning_effort: low`, seed 42. 13 documents, all 16 conditions, all 4 OCR
+sources, 15 claim forms and 15 invoices, 750 field decisions.
+
+| OCR source | calls |
+| --- | --- |
+| `tesseract_raw` | 8 |
+| `tesseract_pipeline_full` | 8 |
+| `paddleocr_raw` | 7 |
+| `paddleocr_pipeline_full` | 7 |
+
+Documents drawn: doc_003, doc_006, doc_007, doc_008, doc_009, doc_015,
+doc_018, doc_028, doc_035, doc_038, doc_041, doc_044, doc_048. The full
+(document, condition, source) list is in
+`results/extraction_long__llm_strict.csv`; no cell has more than one call, so
+**no single cell supports a claim** -- only the aggregate does, weakly.
+
+### A floor on exact match: trailing spaces in the supervision
+
+Two of 1378 `claim_form` field values on clean ground-truth text are recorded
+with a trailing space (`'Khora '`), which Faker produced and the generator
+stored verbatim. Exact match scores them wrong however correct the reading is;
+the `normalised` column accepts them. It is 0.15% of claim-form fields, so it
+changes nothing material, but it is why `normalised_recall` sits slightly
+above `recall` on clean pages and is not a bug in the extractor.
+
+
 ## Session 5 — RAG
 
 - [ ] `Embedder` and `VectorStore` Protocols, config-selected, with a deterministic offline default
@@ -530,6 +922,8 @@ already make possible at no OCR cost.
 - [ ] PII masked in every log line the loop emits
 - [ ] **Agent tests use `ScriptedLLM`, not `MockLLM`.** The four ESCALATE rules and the injection defences are only meaningfully tested against a model that returns a *specific* wrong answer: a hallucinated field, or a reply that complies with an instruction embedded in a document. A hash-derived mock cannot produce either, so a suite built on it would pass while proving nothing about the safety behaviour.
 - [ ] **No agent quality number from a mock or a script.** Scripted fixtures prove the loop handles a given reply correctly; they say nothing about how often a real model produces that reply. Agent quality comes from the real-LLM sample only, labelled with model and sample size.
+- [ ] **ESCALATE when raw-input and pipeline OCR disagree on an amount beyond a configured tolerance.** Session 4b measured why: on the same pages, `tesseract_pipeline_full` reads an amount exactly 29.6% of the time against `tesseract_raw`'s 90.0%, and `paddleocr_pipeline_full` is off by more than 10x on 59.1% of amounts with a median ratio of 0.001. Both transcripts are already stored by `eval-ocr` at no extra OCR cost, so reading an amount twice is free. Agreement within tolerance is weak evidence the value is right; disagreement is strong evidence it is not, and the agent must not pick a side. Tolerance belongs in config (a relative one, since the common failure is a factor of 100, not a few paise). This is an ESCALATE, never a silent preference for one engine.
+- [ ] **The decisive claim amount is never sufficient to ACCEPT on a single OCR read.** A single read of a money field is the weakest link in the whole pipeline: a lost decimal point moves `INR 20,248.89` to `INR 20,248` without CER noticing, and a cross-contaminated read moves it to `INR 77.46`. Neither is detectable from the value alone, and neither raises the OCR confidence score (confidence is flat or uncorrelated on three of four methods). So an ACCEPT that turns on an amount requires corroboration -- a second OCR read that agrees, or the amount appearing consistently on a second document in the bundle, such as the repair estimate against the invoice. Without corroboration the decision ESCALATES, regardless of how confident any single component is.
 
 ## Session 8 — Evaluation
 

@@ -697,8 +697,15 @@ def evaluate_methods(
             image = read_image(config.paths.root / row.image)
             reference = (config.paths.root / row.txt).read_text(encoding="utf-8")
             if row.doc_id not in ground_truth:
+                # A manifest may name its own supervision file. Bundle
+                # documents keep theirs beside the image rather than in
+                # data/clean, and hardcoding the clean directory silently
+                # gave them no fields at all.
+                supervision = getattr(row, "json", None)
                 ground_truth[row.doc_id] = _load_fields(
-                    config.paths.clean_dir / f"{row.doc_id}.json"
+                    config.paths.root / str(supervision)
+                    if supervision
+                    else config.paths.clean_dir / f"{row.doc_id}.json"
                 )
             fields = ground_truth[row.doc_id]
 

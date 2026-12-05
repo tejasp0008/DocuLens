@@ -18,7 +18,12 @@ import pandas as pd
 from tqdm import tqdm
 
 from doculens.config import EXTRACTORS, SCHEMA_MODES, Config, ConfigError, load_config
-from doculens.data.bundles import claim_number_history, generate_bundles, load_bundle
+from doculens.data.bundles import (
+    claim_number_history,
+    document_manifest,
+    generate_bundles,
+    load_bundle,
+)
 from doculens.data.corpus import (
     CorpusError,
     build_degraded_corpus,
@@ -188,6 +193,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     extract.add_argument("--split", default="test", help="split to evaluate (default: test)")
     extract.add_argument(
+        "--transcripts",
+        default="ocr_compare",
+        help="label of the stored transcript set to read (default: ocr_compare)",
+    )
+    extract.add_argument(
+        "--source",
+        default="corpus",
+        choices=("corpus", "bundles"),
+        help="read the standalone corpus (default) or the documents inside bundles",
+    )
+    extract.add_argument(
         "--schema-mode",
         default=None,
         choices=SCHEMA_MODES,
@@ -262,6 +278,24 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="evaluate only the first N test-split documents (PaddleOCR is slow)",
+    )
+    ocr_cmp.add_argument(
+        "--source",
+        default="corpus",
+        choices=("corpus", "bundles"),
+        help=(
+            "which pages to read: the standalone degraded corpus (default), or the "
+            "documents inside generated bundles, which is where pan_card and "
+            "driving_licence pages live"
+        ),
+    )
+    ocr_cmp.add_argument(
+        "--split",
+        default="test",
+        help=(
+            "corpus split to read (default: test). Use val for a held-out check, "
+            "which writes its own results and checkpoint when given --label"
+        ),
     )
     ocr_cmp.add_argument(
         "--pipeline", default=None, help="DIP pipeline to compare against raw input"
@@ -833,14 +867,21 @@ def command_eval_ocr(config: Config, args: argparse.Namespace) -> int:
     """
     config.seed_everything()
     config.paths.ensure_dirs()
-    manifest = load_degraded_manifest(config)
-    clean = pd.read_csv(config.paths.manifest_clean)
-    doc_ids = select_documents(clean, "test", args.docs)
+    if args.source == "bundles":
+        manifest = document_manifest(config, args.split)
+        doc_ids = sorted(manifest["doc_id"].astype(str).unique())
+        if args.docs is not None:
+            doc_ids = doc_ids[: max(1, int(args.docs))]
+    else:
+        manifest = load_degraded_manifest(config)
+        clean = pd.read_csv(config.paths.manifest_clean)
+        doc_ids = select_documents(clean, args.split, args.docs)
     pipeline_name = args.pipeline or config.eval.report.headline_method
     methods = build_ocr_methods(config, pipeline_name, args.engines)
 
     scope = filter_conditions(
-        manifest[manifest["doc_id"].isin(set(doc_ids))], parse_conditions(args.conditions)
+        manifest[manifest["doc_id"].astype(str).isin(set(doc_ids))],
+        parse_conditions(args.conditions),
     )
     if args.limit is not None:
         scope = scope.head(max(1, int(args.limit)))
@@ -854,7 +895,7 @@ def command_eval_ocr(config: Config, args: argparse.Namespace) -> int:
 
     n_calls = len(scope) * len(methods)
     print(
-        f"\nComparing {len(methods)} methods over {len(doc_ids)} test-split documents "
+        f"\nComparing {len(methods)} methods over {len(doc_ids)} {args.split}-split documents "
         f"x {scope.groupby(['degradation', 'level']).ngroups} conditions "
         f"= {len(scope)} images ({n_calls} OCR calls)"
     )
@@ -1242,9 +1283,13 @@ def _extraction_scope(
     Returns:
         ``(selected transcripts, truth)``.
     """
-    truth = extraction_eval.load_truth(config)
-    transcripts = TranscriptStore(transcript_path(config)).load()
-    manifest = pd.read_csv(config.paths.manifest_clean)
+    if args.source == "bundles":
+        manifest = document_manifest(config, args.split)
+        truth = extraction_eval.load_truth(config, manifest)
+    else:
+        manifest = pd.read_csv(config.paths.manifest_clean)
+        truth = extraction_eval.load_truth(config)
+    transcripts = TranscriptStore(transcript_path(config, args.transcripts)).load()
     selected = extraction_eval.select_transcripts(
         transcripts,
         truth,

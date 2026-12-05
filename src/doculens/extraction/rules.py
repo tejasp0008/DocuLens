@@ -179,9 +179,73 @@ INVOICE_RULES: tuple[FieldRule, ...] = (
     FieldRule("service_advisor", ("Service Advisor",)),
 )
 
+_ESTIMATE = re.compile(r"EST\s*/\s*\d{4}\s*/\s*\d{4,}", re.IGNORECASE)
+_ACCOUNT = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
+_VERIFICATION = re.compile(r"\bVR\d{6,}\b", re.IGNORECASE)
+_LICENCE = re.compile(r"\b[A-Z]{2}-\d{2}-\d{4}-\d{4,}\b", re.IGNORECASE)
+_BLOOD = re.compile(r"\b(?:A|B|AB|O)[+-]\b")
+_DAYS = re.compile(r"\d+\s*days?\b", re.IGNORECASE)
+_COUNT = re.compile(r"\b\d{1,2}\b")
+
+REPAIR_ESTIMATE_RULES: tuple[FieldRule, ...] = (
+    FieldRule("estimate_number", ("Estimate Number",), _ESTIMATE),
+    FieldRule("estimate_date", ("Estimate Date",), _DATE),
+    FieldRule("validity_days", ("Estimate Valid For", "Valid For"), _DAYS),
+    FieldRule("workshop_city", ("Workshop City",)),
+    FieldRule("customer_name", ("Customer Name",)),
+    FieldRule("policy_number", ("Policy Number",), _POLICY),
+    FieldRule("claim_number", ("Claim Number",), _CLAIM),
+    FieldRule("insurer_name", ("Insurer", "Insurer Name"), _INSURER, extract=False),
+    FieldRule("vehicle_registration", ("Registration Number",), _REGISTRATION),
+    FieldRule("vehicle_make_model", ("Make and Model",)),
+    FieldRule("odometer_km", ("Odometer Reading",), _ODOMETER),
+    FieldRule("nature_of_loss", ("Nature of Loss",)),
+    FieldRule("panels_affected", ("Panels Affected",), _COUNT),
+    FieldRule("labour_estimate", ("Estimated Labour",), _AMOUNT),
+    FieldRule("parts_estimate", ("Estimated Parts",), _AMOUNT),
+    FieldRule("total_estimate", ("Total Estimated Cost",), _AMOUNT),
+    FieldRule("assessor_name", ("Assessed By",)),
+    FieldRule("assessment_status", ("Assessment Status",)),
+)
+
+# Both identity layouts print a bare `Name:` and a bare `Date of Issue:`, and
+# the driving licence prints two dates. The labels are distinct enough within
+# a layout that no section gate is needed, but they overlap *between* layouts,
+# which is why rules are selected by document type rather than merged.
+PAN_CARD_RULES: tuple[FieldRule, ...] = (
+    FieldRule("account_number", ("Account Number",), _ACCOUNT),
+    FieldRule("record_type", ("Record Type",)),
+    FieldRule("issue_date", ("Date of Issue",), _DATE),
+    FieldRule("record_status", ("Record Status",)),
+    FieldRule("holder_name", ("Name",)),
+    FieldRule("guardian_name", ("Parent or Guardian Name", "Guardian Name")),
+    FieldRule("date_of_birth", ("Date of Birth",), _DATE),
+    FieldRule("issuing_office", ("Issuing Office",)),
+    FieldRule("verification_reference", ("Verification Reference",), _VERIFICATION),
+)
+
+DRIVING_LICENCE_RULES: tuple[FieldRule, ...] = (
+    FieldRule("licence_number", ("Licence Number", "License Number"), _LICENCE),
+    FieldRule("issue_date", ("Date of Issue",), _DATE),
+    FieldRule("valid_till", ("Valid Till",), _DATE),
+    FieldRule("vehicle_classes", ("Classes of Vehicle",)),
+    FieldRule("holder_name", ("Name",)),
+    FieldRule("guardian_name", ("Son or Daughter of", "Son or Daughter Of")),
+    FieldRule("date_of_birth", ("Date of Birth",), _DATE),
+    FieldRule("blood_group", ("Blood Group",), _BLOOD),
+    FieldRule("address_line", ("Address",), _STREET, extract=False),
+    FieldRule("city", ("City",)),
+    FieldRule("pincode", ("PIN Code", "Pincode"), _PINCODE),
+    FieldRule("endorsements", ("Endorsements",)),
+    FieldRule("issuing_office", ("Issuing Office",)),
+)
+
 RULES: dict[str, tuple[FieldRule, ...]] = {
     "claim_form": CLAIM_FORM_RULES,
     "invoice": INVOICE_RULES,
+    "repair_estimate": REPAIR_ESTIMATE_RULES,
+    "pan_card": PAN_CARD_RULES,
+    "driving_licence": DRIVING_LICENCE_RULES,
 }
 """``doc_type -> rules``, in the order the fields are printed."""
 

@@ -318,3 +318,109 @@ def test_the_generated_corpus_meets_the_scale_requirements(config):
     coverage = manifest.groupby("scenario")["split"].nunique()
     assert (coverage == 3).all(), coverage[coverage != 3].to_dict()
     assert (manifest["n_rules"] > 1).sum() > 0
+
+
+# ------------------------------------------------- indexing bundle documents
+
+
+def test_the_document_manifest_indexes_every_page_of_every_bundle(generated):
+    """One row per document, not per bundle."""
+    from doculens.data.bundles import document_manifest
+
+    config, manifest = generated
+    documents = document_manifest(config)
+    assert len(documents) == int(manifest["n_docs"].sum())
+    assert set(documents["bundle_id"]) == set(manifest["bundle_id"])
+
+
+def test_the_document_manifest_has_the_columns_the_ocr_harness_needs(generated):
+    """It is consumed by the same resumable comparison as the corpus manifest."""
+    from doculens.data.bundles import document_manifest
+
+    config, _ = generated
+    documents = document_manifest(config)
+    required = {
+        "doc_id",
+        "doc_type",
+        "split",
+        "degradation",
+        "level",
+        "image",
+        "txt",
+        "json",
+        "bundle_id",
+    }
+    assert required <= set(documents.columns)
+
+
+def test_every_indexed_path_exists_and_is_repository_relative(generated):
+    """A path that does not resolve would fail deep inside the OCR loop."""
+    from doculens.data.bundles import document_manifest
+
+    config, _ = generated
+    documents = document_manifest(config)
+    for row in documents.itertuples(index=False):
+        for column in ("image", "txt", "json"):
+            value = Path(getattr(row, column))
+            assert not value.is_absolute(), f"{column} should be relative: {value}"
+            assert (config.paths.root / value).is_file(), f"missing {value}"
+
+
+def test_the_condition_comes_from_the_bundle_not_the_filename(generated):
+    """Bundle pages are named plainly; only the manifest knows the condition."""
+    from doculens.data.bundles import document_manifest
+
+    config, manifest = generated
+    documents = document_manifest(config)
+    expected = manifest.set_index("bundle_id")[["degradation", "level"]]
+    for row in documents.itertuples(index=False):
+        assert row.degradation == expected.loc[row.bundle_id, "degradation"]
+        assert int(row.level) == int(expected.loc[row.bundle_id, "level"])
+
+
+def test_filtering_by_split_keeps_only_that_split(generated):
+    from doculens.data.bundles import document_manifest
+
+    config, manifest = generated
+    present = sorted(manifest["split"].unique())
+    assert present, "the fixture generated no bundles"
+    for split in present:
+        documents = document_manifest(config, split)
+        assert set(documents["split"]) == {split}
+
+
+def test_a_split_with_no_bundles_is_an_error_not_an_empty_frame(generated):
+    """Loud beats silent: an empty frame would score zero documents and pass.
+
+    The whole point of a held-out run is that it reports a number from data
+    the extractor has not seen. A run that quietly evaluated nothing would
+    report a perfect-looking table over no rows.
+    """
+    from doculens.data.bundles import document_manifest
+
+    config, _ = generated
+    with pytest.raises(FileNotFoundError, match="no bundle documents found"):
+        document_manifest(config, "no_such_split")
+
+
+def test_the_indexed_doc_types_carry_the_identity_layouts(generated):
+    """The reason this index exists: these layouts are bundle-only."""
+    from doculens.data.bundles import document_manifest
+
+    config, _ = generated
+    documents = document_manifest(config)
+    assert {"claim_form"} <= set(documents["doc_type"])
+    identity = {"pan_card", "driving_licence"} & set(documents["doc_type"])
+    assert identity, "no identity document was indexed; KYC bundles need one"
+
+
+def test_a_missing_bundle_manifest_is_an_explicit_error(config, tmp_path):
+    """Better than an empty frame that silently scores nothing."""
+    import dataclasses
+
+    from doculens.data.bundles import document_manifest
+
+    relocated = _relocated(config, tmp_path)
+    with pytest.raises(FileNotFoundError, match="generate-bundles"):
+        document_manifest(relocated)
+    del dataclasses

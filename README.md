@@ -358,13 +358,20 @@ pays to re-read a page.
 
 | extractor | scope | F1 | hallucination rate |
 | --- | --- | --- | --- |
-| `rules`, `tesseract_raw` | full test set | **0.8533** | 0.0 |
+| `rules`, `tesseract_raw` | test split — **development** | **0.8533** | 0.0 |
+| `rules`, `tesseract_raw` | val split — **held out** | **0.8610** | 0.0 |
 | `llm` (gpt-oss-20b), `tesseract_raw` | sample of 30 | **0.8333** | 0.0 |
 
-The two numbers are **not comparable** — one is 1152 transcripts, the other is
-30. On the identical 30, the LLM leads 0.7767 to 0.7021. Every LLM table
-carries its model and its sample size, because thirty transcripts is a sample
-and nothing more.
+The rules extractor was debugged against the test split, so **0.8533 is a
+development number**. The held-out val figure is 0.8610 — higher only because
+val is 68% claim forms against test's 41%, and claim forms are easier.
+Controlling for document type, held-out matches development to within 0.011 on
+every cell, so the rules do not overfit. Details in `PLAN.md`.
+
+The rules and LLM numbers are **not comparable** — one is 1152 transcripts,
+the other 30. On the identical 30, the LLM leads 0.7767 to 0.7021. Every LLM
+table carries its model and its sample size, because thirty transcripts is a
+sample and nothing more.
 
 **Precision is `correct / answered`; recall is `correct / all ground-truth
 fields`.** Every document's supervision lists every field, so recall is also

@@ -106,11 +106,21 @@ def normalise_value(value: str) -> str:
     return _WHITESPACE.sub(" ", value).strip().casefold()
 
 
-def load_truth(config: Config) -> dict[str, dict[str, object]]:
+def load_truth(
+    config: Config,
+    manifest: pd.DataFrame | None = None,
+) -> dict[str, dict[str, object]]:
     """Load every document's ground-truth fields.
+
+    Two sources, because the five layouts do not all live in one place. The
+    standalone corpus keeps its supervision in ``data/clean``; bundle
+    documents keep theirs beside the page, and a manifest naming them in a
+    ``json`` column is how those are found.
 
     Args:
         config: Validated configuration.
+        manifest: A manifest carrying a ``json`` column, for bundle
+            documents. ``None`` reads the standalone corpus.
 
     Returns:
         ``doc_id -> {"doc_type": ..., "fields": {...}}``.
@@ -119,7 +129,14 @@ def load_truth(config: Config) -> dict[str, dict[str, object]]:
         EvaluationError: If no supervision files exist.
     """
     truth: dict[str, dict[str, object]] = {}
-    for path in sorted(config.paths.clean_dir.glob("*.json")):
+    if manifest is not None and "json" in manifest.columns:
+        paths = [config.paths.root / str(value) for value in manifest["json"].dropna().unique()]
+    else:
+        paths = sorted(config.paths.clean_dir.glob("*.json"))
+    for path in paths:
+        if not path.is_file():
+            logger.warning("no supervision at %s", path)
+            continue
         record = json.loads(path.read_text(encoding="utf-8"))
         truth[str(record["doc_id"])] = {
             "doc_type": str(record["doc_type"]),
@@ -127,7 +144,8 @@ def load_truth(config: Config) -> dict[str, dict[str, object]]:
         }
     if not truth:
         raise EvaluationError(
-            f"no ground-truth JSON in {config.paths.clean_dir}; run `doculens generate` first"
+            f"no ground-truth JSON found; looked in "
+            f"{config.paths.clean_dir if manifest is None else 'the manifest json column'}"
         )
     by_type: dict[str, set[str]] = {}
     for record in truth.values():
