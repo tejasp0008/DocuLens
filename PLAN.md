@@ -117,9 +117,18 @@ Closes the wall-clock defect recorded under *DEFECT FOUND AND FIXED* below.
 - [x] Regenerated `data/` so the on-disk corpus matches the pin, re-recorded
       hashes, and made the v1 CER reproduction a permanent test
       (`tests/test_v1_reproduction.py`)
+- [x] `check-data`'s generator probe widened from 5 documents to all 60, and
+      its per-document index derived from the doc id instead of a row's
+      position in a sliced manifest
+- [x] `docs/MODEL_CARD.md` corrected and held by `tests/test_model_card.py`,
+      after 8 of its 16 per-condition cells were found never to have matched
+      the results file
 - [ ] Retrain the CNN classifier, which is still the artefact fitted to the
       superseded corpus; evaluated numbers moved by 0.0018, so this is a
-      provenance debt rather than a metrics one (see `results/STALE.md`)
+      provenance debt rather than a metrics one (see `results/STALE.md`).
+      **Blocked**: `train-classifier --model cnn` was refused by the sandbox
+      permission layer, and it should not run while `eval-ocr` holds the CPU
+      anyway, since it would contaminate the OCR runtime columns
 
 ## Session 3a-fix — `eval-ocr` made runnable and the full comparison landed
 
@@ -337,6 +346,55 @@ the suite has been fully green since 2026-12-02.
   refitted. A number is only attributable if the thing that produced it is --
   which is the whole lesson of this defect, applied to the model instead of the
   data.
+
+### Session 3c follow-ups — 2026-12-05
+
+Done while the full OCR comparison ran, so deliberately confined to work that
+does not compete with it for cores. Two further instances of the same defect
+class -- a number nobody could trace back to a file -- and the hole that let the
+original one hide.
+
+- **The model card had been reporting numbers that were never computed.** Eight
+  of the sixteen cells in its *Accuracy by condition* table did not match
+  `results/classifier_long.csv` -- and not because of the regeneration. They
+  disagreed with the **Dec-2 results the card was written from**, so the card
+  had been wrong since Session 3b. Examples: it quoted baseline blur 1 and 2 at
+  0.900 where the results said 1.000, and CNN lowlight 3 at 0.457 where the
+  results said 0.543. CLAUDE.md's "never report a number that was not computed"
+  is breached as much by quoting a figure no file contains as by inventing one.
+- **Corrected from the results file, and now held there by a test.**
+  `tests/test_model_card.py` parses the card's three tables and fails if any
+  cell drifts from `results/classifier_long.csv`. Two guards keep it honest: it
+  asserts each table parsed to the expected number of rows, so an empty parse
+  cannot pass silently, and it was verified by deliberately corrupting two
+  cells and confirming both were caught. The parsers are scoped to their own
+  section -- the first version was not, found the provenance table instead, and
+  failed for a reason unrelated to the numbers.
+- **The checked figures that moved with the corpus**, all CNN, all small:
+  accuracy 0.8571 -> 0.8589, macro-F1 0.8585 -> 0.8604, all-classes marker gap
+  0.0214 -> 0.0232, identity-layout gap 0.0536 -> 0.0580. Three of sixteen
+  conditions moved, each by 0.028, which is two pages in seventy. The baseline
+  moved at **none** of the sixteen.
+- **v1's own reported numbers were audited and are intact.** All five rows of
+  the README headline table reproduce from `results_long.csv` exactly, the
+  "mean CER drops 88%" claim recomputes to 88.1%, and all ten overall figures
+  appear verbatim in the generated `results/tables.md`. Nothing in the v1
+  write-up needed touching, which is the practical pay-off of 2026-11-10 being
+  the date that restores rather than replaces.
+- **`check-data`'s generator probe sampled 5 of 60 documents, and that is
+  exactly how the defect hid.** It regenerated `doc_001` to `doc_005`, so when
+  the alarm finally went off it named five files and read like a five-file
+  problem. All sixty had moved. The probe now covers the whole corpus for about
+  2.0 s, and the report carries the number of documents it actually compared,
+  so it can no longer under-state its own scope.
+- **A latent bug found while widening it.** `_check_generator` derived each
+  document's seed and layout from its *position* in a sliced manifest rather
+  than from its id. That is correct only while manifest order equals generation
+  order; reorder the manifest and the probe compares `doc_002`'s regenerated
+  text against `doc_001`'s file. Demonstrated rather than asserted: on a
+  reversed two-row manifest the old logic reports both documents as drifted and
+  the new logic reports neither. `document_index` now recovers the index from
+  the id, and the reversed-manifest case is a test.
 
 ### Session 3a-fix — 2026-12-05
 

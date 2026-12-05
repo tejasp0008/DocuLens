@@ -7,13 +7,45 @@ to template matching than to reading real paper. **No number here is evidence
 about real document classification**, and none should be quoted without that
 qualifier attached.
 
-Generated 2026-12-03. Reproduce with `make classifier` or:
+## Which data these numbers belong to
+
+Evaluated 2026-12-05 against the corpus generated at
+`data.reference_date: 2026-11-10`, the date pinned in `configs/default.yaml`.
+That matters: before Session 3c the generator resolved relative dates against
+`date.today()`, so the corpus drifted daily and a figure quoted without its
+dataset is a figure about data that no longer exists.
+
+| rows in `results/classifier_long.csv` | trained on | evaluated on |
+| --- | --- | --- |
+| `baseline_layout` | `reference_date` 2026-11-10 | `reference_date` 2026-11-10 |
+| `cnn_resnet18` | **the superseded pre-pin corpus** | `reference_date` 2026-11-10 |
+
+**The CNN artefact is a known provenance debt, not a settled result.**
+`outputs/models/classifier_cnn.pt` was fitted before the clock was pinned, so
+it was trained on pages that cannot be regenerated. Its *measured* numbers
+barely moved when the corpus was corrected — accuracy 0.8571 to 0.8589, one
+page in 560, with 13 of 16 capture conditions identical — so there is no
+metrics argument for refitting. There is an attribution argument: a number is
+only attributable if the thing that produced it is. Refit it before these
+figures are quoted anywhere that matters. See `results/STALE.md`.
+
+The baseline was refitted on the pinned corpus and its numbers are identical to
+four decimal places, at every condition. That is explainable rather than
+suspicious: its 33 features are row- and column-ink profiles, which barely
+depend on which names and dates are printed on the page.
+
+Reproduce with `make classifier` or:
 
 ```bash
 doculens train-classifier --model baseline
 doculens train-classifier --model cnn
 doculens eval-classifier --all-models
 ```
+
+Every figure below is recomputed from `results/classifier_long.csv` and held
+there by `tests/test_model_card.py`, which parses this file's tables and fails
+if they drift from the results. An earlier version of this card had eight of
+sixteen per-condition cells that never matched the results file at all.
 
 ---
 
@@ -69,18 +101,18 @@ was not consulted.
 | model | accuracy | macro-F1 | n |
 | --- | --- | --- | --- |
 | baseline | 0.7286 | 0.7522 | 560 |
-| **cnn** | **0.8571** | **0.8585** | 560 |
+| **cnn** | **0.8589** | **0.8604** | 560 |
 
 ### Accuracy by condition
 
 | condition | baseline | cnn |
 | --- | --- | --- |
 | none | 1.000 | 1.000 |
-| blur 1 / 2 / 3 | 0.900 / 0.900 / 0.614 | 1.000 / 1.000 / 1.000 |
-| jpeg 1 / 2 / 3 | 1.000 / 1.000 / 0.900 | 1.000 / 1.000 / 1.000 |
+| blur 1 / 2 / 3 | 1.000 / 1.000 / 0.629 | 1.000 / 1.000 / 1.000 |
+| jpeg 1 / 2 / 3 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
 | noise 1 / 2 / 3 | 1.000 / 1.000 / 0.229 | 1.000 / 1.000 / 1.000 |
-| lowlight 1 / 2 / 3 | 1.000 / 1.000 / 0.200 | 0.900 / 0.629 / 0.457 |
-| skew 1 / 2 / 3 | 0.200 / 0.200 / 0.200 | 0.729 / 0.429 / 0.400 |
+| lowlight 1 / 2 / 3 | 1.000 / 1.000 / 0.200 | 0.886 / 0.714 / 0.543 |
+| skew 1 / 2 / 3 | 0.200 / 0.200 / 0.200 | 0.771 / 0.429 / 0.400 |
 
 The headline averages hide two different failure shapes, which is exactly why
 this table is here:
@@ -109,15 +141,15 @@ conditions.
 | baseline | all classes | 0.7286 | 0.6893 | **+0.0393** |
 | baseline | identity layouts only | 0.8214 | 0.7232 | **+0.0982** |
 | baseline | other layouts | 0.6667 | 0.6667 | 0.0000 |
-| cnn | all classes | 0.8571 | 0.8357 | **+0.0214** |
-| cnn | identity layouts only | 0.8661 | 0.8125 | **+0.0536** |
+| cnn | all classes | 0.8589 | 0.8357 | **+0.0232** |
+| cnn | identity layouts only | 0.8705 | 0.8125 | **+0.0580** |
 | cnn | other layouts | 0.8512 | 0.8512 | 0.0000 |
 
 **Both numbers are reported, and the higher one is not the headline on its
 own.** Reading them:
 
 - The shortcut is **real but small**. Removing the marker costs the baseline
-  9.8 points and the CNN 5.4 points on the two classes that carry it. Neither
+  9.8 points and the CNN 5.8 points on the two classes that carry it. Neither
   model is mostly riding on it, but neither is independent of it either.
 - **The gap on non-identity layouts is exactly 0.000 for both models — and it
   is 0.000 for a stronger reason than "the model is robust".** On
@@ -146,7 +178,7 @@ own.** Reading them:
 - **Degradations are applied one at a time**, while a real photograph is
   blurred *and* skewed *and* unevenly lit at once.
 - **One seed.** Both models are seeded and reproducible, but variance across
-  seeds was not measured, so "the CNN beats the baseline by 12.9 points" is one
+  seeds was not measured, so "the CNN beats the baseline by 13.0 points" is one
   run, not a distribution.
 - **The baseline's skew collapse is a feature-design artefact**, not a finding
   about layout statistics in general; deskewing first (the v1 DIP pipeline

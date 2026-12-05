@@ -14,9 +14,15 @@ separately:
   regenerating them today would produce something else. The generator changed.
 
 The first is cheap to check and covers every file. The second needs the
-generator run, so it is sampled: a handful of documents are regenerated in
-memory and compared, which is enough to catch a change in rendering, fonts or
-field content without re-rendering the whole corpus.
+generator run, so it regenerates documents in memory and compares their text,
+catching a change in rendering, fonts or field content that the hashes alone
+cannot see -- a hash manifest re-recorded over drifted data agrees with itself
+forever.
+
+That second check used to sample five documents, and the wall-clock defect hid
+behind exactly that: it reported `doc_001` to `doc_005` and read as a five-file
+problem when all sixty had moved. It now covers the whole corpus, and the
+report carries the number of documents it actually compared.
 """
 
 from __future__ import annotations
@@ -37,8 +43,18 @@ logger = logging.getLogger(__name__)
 MANIFEST_COLUMNS = ("path", "sha256", "n_bytes")
 """Column order of the hash manifest."""
 
-GENERATOR_SAMPLE = 5
-"""How many documents the generator check regenerates and compares."""
+GENERATOR_SAMPLE: int | None = None
+"""How many documents the generator check regenerates, or ``None`` for all.
+
+It was 5, and that is precisely how the wall-clock defect hid for three
+sessions: the probe regenerated `doc_001` to `doc_005`, so drift in documents 6
+to 60 was invisible, and when the alarm finally went off it named five files
+and looked like a five-file problem. It was a sixty-file problem.
+
+Regenerating the whole v1 corpus costs about 1.5 s, which is a rounding error
+beside anything else `make all` does, and buys a check that cannot
+under-report its own scope.
+"""
 
 _CHUNK = 1 << 20
 
@@ -219,26 +235,54 @@ def write_hash_manifest(config: Config) -> Path:
     return destination
 
 
-def _check_generator(config: Config, sample: int) -> tuple[str, ...]:
-    """Regenerate a sample of v1 documents and compare them to disk.
+def document_index(doc_id: str) -> int:
+    """Return a document's generation index from its id.
+
+    ``generate_corpus`` seeds document *n* with ``seed + n`` and picks its
+    layout with ``doc_types[n % len(doc_types)]``, so the index is part of a
+    document's identity and has to be recovered from its id. Deriving it from a
+    row's *position* instead -- which this module used to do -- is only correct
+    while the manifest happens to be in generation order, and silently compares
+    the wrong document the moment it is not.
+
+    Args:
+        doc_id: Identifier such as ``doc_007``.
+
+    Returns:
+        The zero-based generation index.
+
+    Raises:
+        ValueError: If the id does not carry a number.
+    """
+    digits = doc_id.rpartition("_")[2]
+    if not digits.isdigit():
+        raise ValueError(f"cannot read a generation index from doc_id {doc_id!r}")
+    return int(digits) - 1
+
+
+def _check_generator(config: Config, sample: int | None) -> tuple[str, ...]:
+    """Regenerate v1 documents and compare them to disk.
 
     Args:
         config: Validated configuration.
-        sample: How many documents to regenerate.
+        sample: How many documents to regenerate, or ``None`` for all of them.
 
     Returns:
         Repository-relative paths whose fresh output differs from disk.
     """
     if not config.paths.manifest_clean.is_file():
         return ()
-    rows = pd.read_csv(config.paths.manifest_clean).head(sample)
+    rows = pd.read_csv(config.paths.manifest_clean)
+    if sample is not None:
+        rows = rows.head(sample)
     doc_types = list(config.data.doc_types)
     mismatches: list[str] = []
-    for index, row in enumerate(rows.itertuples(index=False)):
+    for row in rows.itertuples(index=False):
         txt_path = config.paths.root / row.txt
         if not txt_path.is_file():
             mismatches.append(str(row.txt))
             continue
+        index = document_index(str(row.doc_id))
         fresh = generate_document(
             doc_id=str(row.doc_id),
             doc_type=doc_types[index % len(doc_types)],
@@ -292,5 +336,23 @@ def verify(config: Config, check_generator: bool = True) -> IntegrityReport:
         unexpected=unexpected,
         changed=changed,
         generator_mismatches=generator_mismatches,
-        sampled=GENERATOR_SAMPLE if check_generator else 0,
+        sampled=_generator_scope(config) if check_generator else 0,
     )
+
+
+def _generator_scope(config: Config) -> int:
+    """Return how many documents the generator probe actually covered.
+
+    Reported rather than assumed, because a probe that under-states its own
+    scope is what turned a sixty-document problem into a five-file alarm.
+
+    Args:
+        config: Validated configuration.
+
+    Returns:
+        The number of documents compared.
+    """
+    if not config.paths.manifest_clean.is_file():
+        return 0
+    total = len(pd.read_csv(config.paths.manifest_clean))
+    return total if GENERATOR_SAMPLE is None else min(GENERATOR_SAMPLE, total)
