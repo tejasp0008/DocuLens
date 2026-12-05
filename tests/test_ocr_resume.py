@@ -46,6 +46,7 @@ from doculens.eval.ocr_timing import (
     project,
     sample_resources,
     timing_frame,
+    warm_engines,
 )
 from doculens.ocr.base import OCRError, OCRResult, WordBox
 
@@ -572,8 +573,50 @@ def test_the_probe_times_every_method_over_the_same_images(corpus):
     timings = probe_methods(local, manifest, methods, n_images=3)
     assert [t.method for t in timings] == ["a_raw", "b_raw"]
     assert all(t.n_calls == 3 for t in timings)
-    assert all(e.calls == 3 for e in engines)
+    # 3 timed calls plus the one warm-up each engine gets before anything is
+    # timed, so a subprocess engine is measured at the memory footprint it will
+    # really fork from. The warm-up is excluded from n_calls above.
+    assert all(e.calls == 4 for e in engines)
     assert all(t.seconds_per_call >= 0 for t in timings)
+
+
+def test_every_engine_is_warmed_once_before_timing(corpus):
+    """Warm-up is per engine, not per method.
+
+    Two methods differing only in preprocessing share one engine object, and
+    loading a PaddleOCR model twice would cost a second model load for nothing.
+    """
+    _, _ = corpus
+    shared = CountingEngine(name="shared")
+    other = CountingEngine(name="other")
+    methods = [
+        OcrMethod("shared_raw", shared, RAW),
+        OcrMethod("shared_pipeline", shared, "pipeline_full"),
+        OcrMethod("other_raw", other, RAW),
+    ]
+    warmed = warm_engines(methods, np.zeros((8, 8), dtype=np.uint8))
+    assert warmed == {"shared", "other"}
+    assert shared.calls == 1, "a shared engine must be warmed once, not per method"
+    assert other.calls == 1
+
+
+def test_a_warm_up_failure_does_not_abort_the_probe(corpus):
+    """The real call will report it as a row with a status; warming must not raise."""
+    warmed = warm_engines(
+        [OcrMethod("broken_raw", BrokenEngine(), RAW)], np.zeros((8, 8), dtype=np.uint8)
+    )
+    assert warmed == {"counting"}
+
+
+def test_warm_up_calls_are_not_counted_in_the_reported_timings(corpus):
+    """The reported n must be the timed sample, not the sample plus the warm-up."""
+    local, manifest = corpus
+    engine = CountingEngine(name="a")
+    methods = [OcrMethod("a_raw", engine, RAW)]
+    timings = probe_methods(local, manifest, methods, n_images=3)
+    assert timings[0].n_calls == 3
+    # 3 timed + exactly 1 warm-up.
+    assert engine.calls == 4
 
 
 def test_the_probe_refuses_an_empty_scope(corpus):

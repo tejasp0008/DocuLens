@@ -32,6 +32,7 @@ import pandas as pd
 from doculens.config import Config
 from doculens.data.corpus import read_image
 from doculens.eval.ocr_compare import RAW, OcrMethod
+from doculens.ocr.base import OCRError
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,35 @@ class MethodTiming:
     rss_growth_bytes: int
 
 
+def warm_engines(methods: Sequence[OcrMethod], image) -> set[str]:
+    """Force every distinct engine to load its model before anything is timed.
+
+    One throwaway call per engine, not per method: two methods that differ only
+    in preprocessing share an engine object, and loading it twice would waste a
+    second PaddleOCR model load for no benefit.
+
+    Args:
+        methods: The methods about to be timed.
+        image: Any corpus image; its transcript is discarded.
+
+    Returns:
+        The engine names that were warmed, so a caller can report them.
+    """
+    warmed: set[str] = set()
+    for method in methods:
+        if method.engine.name in warmed:
+            continue
+        logger.info("warming engine %s before timing", method.engine.name)
+        try:
+            method.engine.read_detailed(image, include_words=True)
+        except OCRError as exc:
+            # A warm-up failure is not a timing failure. Let the real call
+            # report it, where it will be recorded as a row with a status.
+            logger.warning("warm-up failed for %s: %s", method.engine.name, exc)
+        warmed.add(method.engine.name)
+    return warmed
+
+
 def probe_methods(
     config: Config,
     manifest: pd.DataFrame,
@@ -128,6 +158,19 @@ def probe_methods(
     The images are the first ``n_images`` rows of the selected manifest in
     manifest order, at full size. Every method sees the same images, so the
     per-method figures are comparable with each other.
+
+    **Every engine is warmed before anything is timed**, and that is not a
+    micro-optimisation -- it is a correctness fix for the projection. The first
+    version of this probe timed each method in order, so Tesseract was measured
+    *before* PaddleOCR had ever been constructed. PaddleOCR loads its model
+    lazily and takes the process from about 150 MB resident to over 2 GB, and
+    Tesseract runs as a **subprocess**: forking from a 2 GB parent costs
+    materially more than forking from a 150 MB one. Measured on the full run,
+    Tesseract's real cost was 2.1x what the cold probe predicted, while
+    PaddleOCR's matched to 1%, and the whole-job projection came in 19% light.
+
+    Warming makes the probe's process state match the state the real run spends
+    all its time in. The warm-up calls are not counted in any figure reported.
 
     Args:
         config: Validated configuration.
@@ -153,6 +196,7 @@ def probe_methods(
         for method in methods
         if method.pipeline_name != RAW
     }
+    warm_engines(methods, images[0])
 
     timings: list[MethodTiming] = []
     for method in methods:

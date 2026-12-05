@@ -382,6 +382,58 @@ that way on purpose -- one assertion per claim, tolerance 5e-5 so a last-digit
 error cannot pass -- and its tolerance is pinned by a test that proves a
 0.0001 perturbation is caught.
 
+### The timing probe was systematically optimistic — found by its own run
+
+Measured against the live full run, not reasoned about:
+
+| method | cold probe | observed in the run | ratio |
+| --- | --- | --- | --- |
+| `tesseract_raw` | 1145 ms | 2598 ms | **2.27x** |
+| `tesseract_pipeline_full` | 1441 ms | 2305 ms | **1.60x** |
+| `paddleocr_raw` | 7032 ms | 7075 ms | 1.01x |
+| `paddleocr_pipeline_full` | 7164 ms | 7143 ms | 1.00x |
+
+The whole-job projection came in **19% light**: 1h 20m predicted against about
+1h 35m observed.
+
+**It is not CPU contention from my own test runs**, which was the first
+explanation and the wrong one. Tesseract's cost is flat across the run so far
+(2472 ms over the first 40 calls, 2420 ms over the next 40), and contention
+would show as a trend and would hit PaddleOCR too. PaddleOCR matched its
+prediction to 1%.
+
+**The cause is the probe's own method ordering.** It timed methods in
+sequence -- both Tesseract methods, then both PaddleOCR methods -- so Tesseract
+was measured *before* PaddleOCR had ever been constructed. PaddleOCR loads its
+model lazily and takes the process from about 150 MB resident to over 2 GB
+(the probe's own `rss_growth_mb` column shows 1611 MB appearing on the first
+paddle method, which is the evidence). Tesseract runs as a **subprocess**, and
+forking from a 2 GB parent costs materially more than forking from a 150 MB
+one. The probe therefore measured Tesseract in a process state the real run
+never occupies.
+
+**Fixed by warming every engine before timing anything**, so the probe's
+process state matches the state the run spends all its time in. Warm-up is one
+call per *engine* rather than per method, since two methods differing only in
+preprocessing share an engine object, and the warm-up calls are excluded from
+the reported `n`. An existing test asserted the old call count and was updated
+to the new contract explicitly rather than loosened.
+
+**Not yet verified end to end.** The mechanism above is the best explanation of
+the numbers and the fix follows from it, but the warmed probe has not been run
+against a completed job yet -- doing so now would contaminate the run it is
+trying to predict. The check to do after the run lands: a warmed
+`--probe 5` should predict Tesseract at roughly 2.3 s rather than 1.1 s, and
+the projection should land within a few percent of the measured wall clock. If
+it does not, the fork-cost explanation is wrong and this note should be
+corrected rather than kept.
+
+**Consequence for the results now being produced:** CER, WER, field accuracy
+and confidence are deterministic and unaffected. The `runtime_ms`,
+`preprocess_ms` and `ocr_ms` columns are real measurements of this machine
+under this run, and are the figures to quote -- the probe's numbers are a
+planning estimate and were the optimistic ones.
+
 ### Session 3c follow-ups — 2026-12-05
 
 Done while the full OCR comparison ran, so deliberately confined to work that

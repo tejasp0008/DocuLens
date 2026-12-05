@@ -878,6 +878,8 @@ def _print_ocr_projection(
         Process exit code.
     """
     print(f"\n  timing probe: {n_images} images per method, at full page size")
+    print("    every engine is warmed first, so a subprocess engine is measured with")
+    print("    the memory footprint it will actually fork from during the real run")
     timings = probe_methods(config, scope, methods, n_images=n_images)
     table = timing_frame(timings)
     print("    " + table.to_string(index=False).replace("\n", "\n    "))
