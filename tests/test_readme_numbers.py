@@ -135,3 +135,104 @@ def test_the_reduction_check_can_actually_fail(results):
     means = results.groupby("method")["cer"].mean()
     actual = float(means["pipeline_full"])
     assert abs((actual + 1e-4) - actual) > TOLERANCE, "tolerance is too loose to see 0.0001"
+
+
+# ------------------------------------------- the OCR engine comparison table
+
+OCR_LONG = PROJECT_ROOT / "results" / "ocr_long.csv"
+
+OCR_TOLERANCE = 5e-5
+"""The table quotes four decimals, so agreement is to the last digit."""
+
+
+@pytest.fixture(scope="module")
+def ocr_results() -> pd.DataFrame:
+    """The engine comparison the README's second table reports."""
+    if not OCR_LONG.is_file():
+        pytest.skip("results/ocr_long.csv is absent; run `make eval-ocr`")
+    return pd.read_csv(OCR_LONG)
+
+
+@pytest.fixture(scope="module")
+def ocr_table(readme: str) -> dict[str, tuple[float, float, float, float]]:
+    """Parse 'What the comparison found' into {method: (cer, wer, field, conf)}."""
+    start = readme.find("### What the comparison found")
+    assert start >= 0, "the README no longer reports the engine comparison"
+    section = readme[start : readme.find("\n### ", start + 1)]
+    pattern = re.compile(
+        r"^\|\s*`(?P<method>[a-z_0-9]+)`\s*\|[^|]*\|"
+        r"\s*\*{0,2}(?P<cer>[\d.]+)\*{0,2}\s*\|\s*\*{0,2}(?P<wer>[\d.]+)\*{0,2}\s*\|"
+        r"\s*\*{0,2}(?P<field>[\d.]+)\*{0,2}\s*\|\s*\*{0,2}(?P<conf>[\d.]+)\*{0,2}\s*\|$"
+    )
+    parsed = {}
+    for line in section.splitlines():
+        match = pattern.match(line.strip())
+        if match:
+            parsed[match["method"]] = tuple(
+                float(match[key]) for key in ("cer", "wer", "field", "conf")
+            )
+    return parsed
+
+
+def test_the_ocr_comparison_table_was_parsed_at_all(ocr_table, ocr_results):
+    """The guard against the cell checks below passing on an empty parse."""
+    assert len(ocr_table) == ocr_results["method"].nunique(), (
+        f"parsed {sorted(ocr_table)} from the README but the results carry "
+        f"{sorted(ocr_results['method'].unique())}"
+    )
+
+
+def test_every_ocr_comparison_cell_matches_the_results(ocr_table, ocr_results):
+    """Cell by cell: this table is the project's answer on engine choice."""
+    columns = ("cer", "wer", "field_accuracy", "mean_confidence")
+    means = ocr_results.groupby("method")[list(columns)].mean()
+    wrong = []
+    for method, quoted in ocr_table.items():
+        assert method in means.index, f"the README quotes unknown method {method!r}"
+        for value, column in zip(quoted, columns, strict=True):
+            actual = float(means.loc[method, column])
+            # Confidence is quoted to one decimal, the rest to four.
+            tolerance = 5e-2 if column == "mean_confidence" else OCR_TOLERANCE
+            if abs(value - actual) > tolerance:
+                wrong.append(f"{method} {column}: README {value} vs {actual:.6f}")
+    assert not wrong, "README OCR table disagrees with ocr_long.csv:\n  " + "\n  ".join(wrong)
+
+
+def test_the_quoted_call_count_and_scope_match_the_results(readme, ocr_results):
+    """1152 calls, or the README is describing a different run."""
+    flat = " ".join(readme.split())
+    documents = ocr_results["doc_id"].nunique()
+    conditions = ocr_results.groupby(["degradation", "level"]).ngroups
+    methods = ocr_results["method"].nunique()
+    assert len(ocr_results) == documents * conditions * methods
+    assert (
+        f"{methods} methods × {documents} test-split documents × "
+        f"{conditions} capture conditions = {len(ocr_results)} OCR calls" in flat
+    )
+
+
+def test_the_quoted_preprocessing_penalty_for_paddleocr_is_real(readme, ocr_results):
+    """The engine-swap claim, recomputed rather than trusted."""
+    match = re.search(r"it \*costs\* ([\d.]+) CER points", readme)
+    assert match, "the README no longer quantifies the PaddleOCR preprocessing penalty"
+    means = ocr_results.groupby("method")["cer"].mean()
+    actual = (means["paddleocr_pipeline_full"] - means["paddleocr_raw"]) * 100
+    assert float(match[1]) == pytest.approx(actual, abs=0.05), (
+        f"README claims {match[1]} CER points; the results give {actual:.2f}"
+    )
+
+
+def test_the_confidence_claim_that_blocks_the_escalation_rule_holds(readme, ocr_results):
+    """Session 7 depends on this, so the README's rho is recomputed here.
+
+    If confidence ever does start tracking CER on the headline method, this
+    test fails and the README's advice has to be revisited -- which is the
+    point of pinning it rather than asserting it once in prose.
+    """
+    match = re.search(r"rho (?:−|-)0\.09", readme)
+    assert match, "the README no longer states the headline method's confidence correlation"
+    subset = ocr_results[ocr_results["method"] == "tesseract_pipeline_full"]
+    cells = subset.groupby(["degradation", "level"])[["cer", "mean_confidence"]].mean()
+    rho = cells["mean_confidence"].corr(cells["cer"], method="spearman")
+    assert rho == pytest.approx(-0.09, abs=0.005), f"rho is now {rho:.4f}"
+    assert abs(rho) < 0.5, "confidence now tracks CER; the escalation advice is stale"

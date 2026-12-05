@@ -247,10 +247,44 @@ method, prints seconds per call with CPU and peak memory, and projects the
 selected scope from the real number of OCR calls. Nothing is ever resized to go
 faster — a CER measured on a shrunken page is a CER for a job nobody runs.
 
-**PaddleOCR is slow here.** About 6.8 s per page against Tesseract's 1.1 s on
-an Apple M5, and it already saturates every core, so thread parallelism buys
-nothing — measured, not assumed. The whole test split is 288 images × 4 methods
-= 1152 OCR calls, projected at 1 h 19 m by the probe.
+**PaddleOCR is slow here.** About 3.6 s per page against Tesseract's 0.8 s on
+an idle Apple M5, and it already saturates every core, so thread parallelism
+buys nothing — measured, not assumed. The whole test split is 288 images × 4
+methods = 1152 OCR calls, projected at 43 min by the probe.
+
+Those per-page figures come from an idle machine and are the ones to quote. The
+`ocr_ms` column in `results/ocr_long.csv` is **not** an engine benchmark: the
+committed run measured 1.9–3.0× those rates and the cause is still open, so the
+column records what this machine did during that window and nothing more. The
+quality columns are unaffected and provably so — all 576 Tesseract cells
+reproduce v1 bit for bit. See `PLAN.md` for the evidence and the eight
+hypotheses ruled out.
+
+### What the comparison found
+
+4 methods × 18 test-split documents × 16 capture conditions = 1152 OCR calls,
+all completed, measured on `data.reference_date: 2026-11-10`:
+
+| method | engine | CER | WER | field acc | conf |
+| --- | --- | --- | --- | --- | --- |
+| `tesseract_pipeline_full` | tesseract 5.5.4 | **0.0089** | 0.0898 | 0.7672 | 93.0 |
+| `tesseract_raw` | tesseract 5.5.4 | 0.0749 | 0.1082 | **0.8790** | 92.4 |
+| `paddleocr_raw` | paddleocr 2.10.0 | 0.1704 | 0.2695 | 0.8480 | 98.5 |
+| `paddleocr_pipeline_full` | paddleocr 2.10.0 | 0.2259 | 0.3068 | 0.7480 | 97.6 |
+
+Three findings worth more than the ranking:
+
+1. **Swapping the engine is not a drop-in.** The DIP pipeline was tuned for
+   Tesseract in v1; applied to PaddleOCR it *costs* 5.5 CER points.
+2. **OCR confidence cannot carry an escalation rule on its own.** On
+   `pipeline_full` it spans 6 points across all 16 conditions with Spearman
+   rho −0.09 against CER. Only raw Tesseract both moves (15 points) and tracks
+   (−0.86).
+3. **The pipeline erases decimal points.** `20,248.89` is read as
+   `20,248 89`; only 32.5% of 1104 ground-truth amounts survive it, against
+   92.0% raw. CER barely registers one character in eight, which is why 1440
+   v1 calls never caught it, and why field accuracy is reported next to CER
+   here. Full numbers in `PLAN.md`.
 
 **The run is resumable, because at that length it has to be.** Every call is
 appended to a checkpoint under `outputs/ocr_eval/` the moment it is computed,

@@ -152,12 +152,15 @@ then reports the numbers it produced.
       for every engine; engine name and version on every row, and in the
       resume key, so an engine upgrade re-runs its rows.
 - [x] Tesseract rows checked against committed v1 cell for cell by
-      `compare_with_v1`, printed on every run. **They do not match today, and
-      the cause is corpus drift, not this harness** — see the decision note.
+      `compare_with_v1`, printed on every run. **All 576 cells now reproduce
+      v1 exactly** — max absolute difference `0.0e+00`, bit for bit, on both
+      `tesseract_raw` vs `baseline_raw` and `tesseract_pipeline_full` vs
+      `pipeline_full`. The earlier mismatch was corpus drift, not this
+      harness, and pinning `reference_date` removed it.
 - [x] Mean OCR confidence reported per degradation and severity, with a
       Spearman check of whether confidence tracks CER. It does not, and that is
       stated plainly, because the Session 7 escalation rule depends on it.
-- [x] 43 new tests (485 total), offline, no network, no API key.
+- [x] 66 new tests (542 total), offline, no network, no API key.
 - [x] **Transcripts stored and `--rescore` added**, after the reference-text
       correction cost 247 completed calls that could not be re-scored. Raw text
       and mean confidence go to a JSONL keyed by
@@ -168,6 +171,87 @@ then reports the numbers it produced.
       the property that makes an hour of OCR survive a ground-truth fix.
       Timings are carried over, never recomputed: a rescore does no OCR, so
       reporting a runtime for it would be a fabricated number.
+
+### The comparison, as run — 1152 calls, 2026-12-05
+
+`eval-ocr --no-resume`, 4 methods x 18 test-split documents x 16 conditions,
+full page size, nothing resized, 0 timeouts and 0 errors. Quality columns are
+deterministic; the cost column is **not** a benchmark (see the timing note).
+
+| method | engine | version | CER | WER | field acc | conf |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tesseract_pipeline_full` | tesseract | 5.5.4 | **0.0089** | 0.0898 | 0.7672 | 93.0 |
+| `tesseract_raw` | tesseract | 5.5.4 | 0.0749 | 0.1082 | **0.8790** | 92.4 |
+| `paddleocr_raw` | paddleocr | 2.10.0 | 0.1704 | 0.2695 | 0.8480 | 98.5 |
+| `paddleocr_pipeline_full` | paddleocr | 2.10.0 | 0.2259 | 0.3068 | 0.7480 | 97.6 |
+
+**PaddleOCR loses to Tesseract on this corpus, by a lot, and preprocessing
+makes it worse.** The DIP pipeline was tuned for Tesseract in v1; applying it
+to PaddleOCR costs 5.5 CER points. An engine swap is not a drop-in here, which
+is the answer Session 3a was asked for.
+
+**Confidence does not track CER for three of four methods.** Ranges across the
+16 conditions, with Spearman rho over condition cells:
+
+| method | conf range | rho | verdict |
+| --- | --- | --- | --- |
+| `tesseract_raw` | 79.9 - 94.9 (15.0) | -0.86 | tracks CER |
+| `tesseract_pipeline_full` | 87.9 - 93.8 (6.0) | -0.09 | moves, does not track |
+| `paddleocr_pipeline_full` | 95.2 - 98.3 (3.2) | -0.62 | flat |
+| `paddleocr_raw` | 96.9 - 99.6 (2.6) | -0.48 | flat |
+
+Stated plainly for Session 7: **a confidence threshold alone cannot drive the
+"unreadable document" ESCALATE rule.** Only raw Tesseract has both the range
+and the correlation to support one. On `pipeline_full` -- the configured
+headline method -- confidence spans 6 points with rho -0.09, so a threshold
+there would fire essentially at random with respect to actual error. The
+escalation rule needs a second signal.
+
+### FOUND: the DIP pipeline eats decimal points, and CER hid it
+
+The field-accuracy column added this session is what surfaced this; v1's
+CER-only evaluation ran 1440 calls over this corpus and never saw it.
+
+On a clean page, `tesseract_pipeline_full` reads `20,248.89` as
+`20,248 89`, `97,711.48` as `97,711 48`, and `CLM/2025/6609140` as
+`CLM/2025/6609 140`. Corpus-wide, over 1104 ground-truth decimal amounts:
+
+| token class | n | `tesseract_raw` | `tesseract_pipeline_full` |
+| --- | --- | --- | --- |
+| decimal amounts (`20,248.89`) | 1104 | **92.0%** | **32.5%** |
+| sentence periods (`CO. LTD.`) | 432 | 94.0% | 60.4% |
+| slashes in ids (`CLM/2025/...`) | 464 | 83.4% | 86.6% |
+
+The damage is specific to small isolated dot-shaped glyphs -- slashes are
+unaffected, and are marginally *better* under the pipeline -- which points at
+the morphological step as the cause. PaddleOCR shows the same pattern
+(79.3% raw -> 21.4% pipelined), so it is the pipeline, not the engine.
+
+**Why CER did not catch it.** One lost character in eight moves CER by about
+0.001. The same loss turns a claim amount into a number 100x too large. CER
+weights every character equally; a claim stands or falls on a handful of
+identifiers. This is the concrete argument for field accuracy being reported
+alongside CER rather than instead of it.
+
+**Consequences, none of them acted on in this session:**
+
+- The v1 headline "mean CER drops 88%" is arithmetically true and reproduces
+  exactly, but it is carried by 2 of 16 conditions. On **11 of 16** raw
+  Tesseract has the *lower* CER; the pipeline is ahead on only 5, and almost
+  all of its margin comes from `lowlight` 2 and 3, where raw collapses
+  (CER 0.5255 and 0.5805) and the pipeline holds at 0.0087. Its other three
+  wins are worth -0.0277, -0.0055 and -0.0370 CER. Outside the two lowlight
+  cells the pipeline is a net loss.
+- Mean field accuracy is **11.2 points worse** with the pipeline than without
+  (0.7672 vs 0.8790), and worse on **13 of 16** conditions. The 3 where it
+  helps are exactly the cells where raw collapses: `lowlight` 3, `skew` 2 and
+  `skew` 3.
+- So the right default is conditional, not fixed: detect the lowlight-style
+  failure and preprocess only then. That is a Session 4/7 decision and is
+  recorded here, not implemented.
+- **v1 is not touched.** Fixing the morphology would change every v1 number,
+  which `make all` must keep reproducing. This is a finding against the
+  pipeline, logged for the agent sessions to act on.
 
 ## Session 3b — Classifier (done)
 
@@ -382,57 +466,72 @@ that way on purpose -- one assertion per claim, tolerance 5e-5 so a last-digit
 error cannot pass -- and its tolerance is pinned by a test that proves a
 0.0001 perturbation is caught.
 
-### The timing probe was systematically optimistic — found by its own run
+### The timing probe and the run disagree by 2-3x, and I do not know why
 
-Measured against the live full run, not reasoned about:
+**Status: open. Two explanations recorded here previously were wrong and have
+been removed rather than left standing.**
 
-| method | cold probe | observed in the run | ratio |
+The measured fact, on the *same five images* and the same harness:
+
+| method | run (13:05-14:37) | idle machine, today | ratio |
 | --- | --- | --- | --- |
-| `tesseract_raw` | 1145 ms | 2598 ms | **2.27x** |
-| `tesseract_pipeline_full` | 1441 ms | 2305 ms | **1.60x** |
-| `paddleocr_raw` | 7032 ms | 7075 ms | 1.01x |
-| `paddleocr_pipeline_full` | 7164 ms | 7143 ms | 1.00x |
+| `tesseract_raw` | 2390 ms | 717-802 ms | **3.0x** |
+| `tesseract_pipeline_full` | 1927 ms | 750-970 ms | **2.0-2.7x** |
+| `paddleocr_raw` | 6934 ms | 3544-3624 ms | **1.9x** |
+| `paddleocr_pipeline_full` | 6876 ms | 3612-3742 ms | **1.8x** |
 
-The whole-job projection came in **19% light**: 1h 20m predicted against about
-1h 35m observed.
+The idle-machine column is three independent measurements (a warmed
+`--probe 5`, a blocked loop run detached under `nohup`/`caffeinate`, and the
+real `eval-ocr` harness at `--limit 3`) agreeing within 2%. The run column is
+flat across all ten deciles of the run -- 2.00x at the start, 1.97x in the
+middle, 1.72x at the end -- so it is not a ramp.
 
-**It is not CPU contention from my own test runs**, which was the first
-explanation and the wrong one. Tesseract's cost is flat across the run so far
-(2472 ms over the first 40 calls, 2420 ms over the next 40), and contention
-would show as a trend and would hit PaddleOCR too. PaddleOCR matched its
-prediction to 1%.
+**What has been ruled out, each by measurement:**
 
-**The cause is the probe's own method ordering.** It timed methods in
-sequence -- both Tesseract methods, then both PaddleOCR methods -- so Tesseract
-was measured *before* PaddleOCR had ever been constructed. PaddleOCR loads its
-model lazily and takes the process from about 150 MB resident to over 2 GB
-(the probe's own `rss_growth_mb` column shows 1611 MB appearing on the first
-paddle method, which is the evidence). Tesseract runs as a **subprocess**, and
-forking from a 2 GB parent costs materially more than forking from a 150 MB
-one. The probe therefore measured Tesseract in a process state the real run
-never occupies.
+| hypothesis | test | result |
+| --- | --- | --- |
+| harder images later in the run | compare only the 5 probe images | same 1.9-3.0x as all 288 |
+| thermal throttling | probe ran 2 min after the 92-min run, hot | probe was the *fast* one |
+| overhead outside the OCR call | sum of `runtime_ms` vs wall clock | 92.1 min vs 92 min, 100% accounted |
+| lazy model load / fork from a 2 GB parent | warm every engine, then time | made Tesseract *faster* (1145 -> 793 ms) |
+| `nohup` nice +5 -> efficiency cores | same script detached, `NI 5` confirmed | 802/970/3544/3742 ms, within 1% of foreground |
+| the harness itself (timeout, checkpoint, transcripts) | real `eval-ocr --limit 3` | 717-3624 ms, i.e. fast |
+| CPU contention from my own concurrent work | 10 saturating loops during `--limit 3` | paddle 1.40x, tesseract 1.10x |
+| method interleaving | blocked vs round-robin, 20 calls | tesseract 1.2-1.3x, paddle 1.00x |
 
-**Fixed by warming every engine before timing anything**, so the probe's
-process state matches the state the run spends all its time in. Warm-up is one
-call per *engine* rather than per method, since two methods differing only in
-preprocessing share an engine object, and the warm-up calls are excluded from
-the reported `n`. An existing test asserted the old call count and was updated
-to the new contract explicitly rather than loosened.
+Interleaving and contention are both *real* but neither is sufficient, and
+their signatures are wrong: contention hurts PaddleOCR more than Tesseract
+(1.40x vs 1.10x) while the run hurt Tesseract more (3.0x vs 1.9x). Multiplied
+together they reach about 1.4x against 1.9-3.0x observed.
 
-**Not yet verified end to end.** The mechanism above is the best explanation of
-the numbers and the fix follows from it, but the warmed probe has not been run
-against a completed job yet -- doing so now would contaminate the run it is
-trying to predict. The check to do after the run lands: a warmed
-`--probe 5` should predict Tesseract at roughly 2.3 s rather than 1.1 s, and
-the projection should land within a few percent of the measured wall clock. If
-it does not, the fork-cost explanation is wrong and this note should be
-corrected rather than kept.
+**Leading untested hypothesis**, recorded as a hypothesis and nothing more:
+PaddleOCR kernel compilation or autotuning, warmed by that first sustained
+workload and cached since. The run's own log opens with
+`No ccache found. Please be aware that recompiling all source files may be
+required.` Testing it means clearing Paddle's cache and paying for another
+90-minute run, which is not worth it to attribute a timing column.
 
-**Consequence for the results now being produced:** CER, WER, field accuracy
-and confidence are deterministic and unaffected. The `runtime_ms`,
-`preprocess_ms` and `ocr_ms` columns are real measurements of this machine
-under this run, and are the figures to quote -- the probe's numbers are a
-planning estimate and were the optimistic ones.
+**Consequence, and this is the part that matters:** CER, WER, field accuracy
+and confidence are deterministic and provably unaffected -- all 576 Tesseract
+cells reproduce the committed v1 numbers at `0.0e+00`, bit for bit. Only the
+cost columns are in question. So:
+
+- `runtime_ms`, `preprocess_ms` and `ocr_ms` in `results/ocr_long.csv` are
+  **not** engine benchmarks and must not be quoted as the cost of an engine.
+  They are what this machine did during that window, whatever it was doing.
+- The defensible per-call costs are the idle-machine figures above, labelled
+  as such, with the engine and version attached.
+- The probe is not known to be biased. Its 43-minute projection matches the
+  idle-machine rates it is built from. What is unexplained is the *run*, not
+  the probe. The warm-up added in `f5b5cb8` is still correct on its own terms
+  (one model load should not be charged to the first method timed) and is kept,
+  but it was committed with a wrong justification, now replaced.
+
+**Process note for me.** I gave three different confident causes for this --
+contention, then fork cost, then nice/E-cores -- and the first two were
+asserted in PLAN.md before being tested. The fork-cost note even carried its
+own falsification test, which is the only reason it got caught. Write the test
+*before* the explanation, and when a cause is a guess, label it a guess.
 
 ### Session 3c follow-ups — 2026-12-05
 
