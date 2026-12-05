@@ -18,7 +18,7 @@ PORT        ?= 8000
 CHROME      ?= /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data llm-check eval-ocr classifier clean clean-results
+.PHONY: help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data llm-check eval-ocr eval-ocr-probe classifier clean clean-results
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -80,8 +80,11 @@ check-data: ## Verify generated data against its recorded hashes
 llm-check: ## Send one tiny request through the configured LLM provider
 	$(DOCULENS) -c $(CONFIG) llm-check
 
-eval-ocr: ## Compare OCR engines on the test split (DOCS=6 for a quick run)
-	$(DOCULENS) -c $(CONFIG) eval-ocr $(if $(DOCS),--docs $(DOCS),)
+eval-ocr: ## Compare OCR engines on the test split, resumably (DOCS=6 LABEL=x for a subset)
+	$(DOCULENS) -c $(CONFIG) eval-ocr $(if $(DOCS),--docs $(DOCS),) $(if $(LABEL),--label $(LABEL),) $(if $(CONDITIONS),--conditions $(CONDITIONS),)
+
+eval-ocr-probe: ## Time a few images per OCR method and project the full job, without running it
+	$(DOCULENS) -c $(CONFIG) eval-ocr --probe $(if $(PROBE),$(PROBE),5) $(if $(DOCS),--docs $(DOCS),) $(if $(CONDITIONS),--conditions $(CONDITIONS),)
 
 classifier: ## Train both document classifiers and evaluate them on the test split
 	$(DOCULENS) -c $(CONFIG) train-classifier --model baseline

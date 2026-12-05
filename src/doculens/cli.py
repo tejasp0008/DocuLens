@@ -28,9 +28,23 @@ from doculens.data.integrity import IntegrityError, verify, write_hash_manifest
 from doculens.env import load_dotenv
 from doculens.eval.ablation import run_ablation
 from doculens.eval.failures import generate_failure_assets
-from doculens.eval.ocr_compare import build_ocr_methods, evaluate_methods, select_documents
+from doculens.eval.ocr_compare import (
+    CheckpointStore,
+    build_ocr_methods,
+    checkpoint_path,
+    compare_with_v1,
+    confidence_tracks_cer,
+    evaluate_methods,
+    filter_conditions,
+    ok_rows,
+    parse_conditions,
+    select_documents,
+    summarise_confidence,
+    v1_disagreements,
+)
 from doculens.eval.ocr_compare import summarise as summarise_ocr
 from doculens.eval.ocr_compare import summarise_by_degradation as summarise_ocr_by_degradation
+from doculens.eval.ocr_timing import probe_methods, project, timing_frame
 from doculens.eval.report import build_report
 from doculens.eval.runner import default_jobs, run_and_save, summarise_overall
 from doculens.llm.base import LLMError, system, user
@@ -62,6 +76,22 @@ _OCR_COMMANDS = frozenset({"run", "ablate", "all"})
 
 EXIT_OK = 0
 EXIT_USAGE = 2
+
+DEFAULT_PROBE_IMAGES = 5
+"""Images timed per method by ``eval-ocr --probe``.
+
+Enough to see the spread between a fast and a slow page and to project a job
+from; not enough to quote as a benchmark, which is why the sample size is
+printed with every figure the probe produces.
+"""
+
+DEFAULT_OCR_TIMEOUT_S = 120.0
+"""Per-call time budget for ``eval-ocr``.
+
+PaddleOCR's slowest observed page in Session 3a was about 7 s, so two minutes
+is roughly seventeen times the worst case: high enough that no healthy call can
+trip it, low enough that a wedged call cannot eat a whole night.
+"""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -140,6 +170,48 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         default=None,
         help="engines to compare (default: every implemented engine that is installed)",
+    )
+    ocr_cmp.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="evaluate at most this many images (after --docs and --conditions)",
+    )
+    ocr_cmp.add_argument(
+        "--conditions",
+        nargs="+",
+        default=None,
+        help="capture conditions to include, as 'blur' or 'blur:1' (default: all 16)",
+    )
+    ocr_cmp.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_OCR_TIMEOUT_S,
+        help="per-call time budget in seconds; 0 disables it",
+    )
+    ocr_cmp.add_argument(
+        "--probe",
+        type=int,
+        nargs="?",
+        const=DEFAULT_PROBE_IMAGES,
+        default=None,
+        help=(
+            f"time N images per method (default {DEFAULT_PROBE_IMAGES}), print the projected "
+            "cost of the selected scope, and exit without running it"
+        ),
+    )
+    ocr_cmp.add_argument(
+        "--label",
+        default=None,
+        help=(
+            "name this run, so a partial run writes results/ocr_long__<label>.csv and keeps "
+            "its own checkpoint instead of overwriting the full comparison"
+        ),
+    )
+    ocr_cmp.add_argument(
+        "--no-resume",
+        action="store_true",
+        help="ignore any existing checkpoint and re-run every call from scratch",
     )
 
     train_cls = subparsers.add_parser(
@@ -651,53 +723,201 @@ def command_eval_ocr(config: Config, args: argparse.Namespace) -> int:
         Process exit code.
     """
     config.seed_everything()
+    config.paths.ensure_dirs()
     manifest = load_degraded_manifest(config)
     clean = pd.read_csv(config.paths.manifest_clean)
     doc_ids = select_documents(clean, "test", args.docs)
     pipeline_name = args.pipeline or config.eval.report.headline_method
     methods = build_ocr_methods(config, pipeline_name, args.engines)
 
-    conditions = manifest[manifest["doc_id"].isin(set(doc_ids))]
+    scope = filter_conditions(
+        manifest[manifest["doc_id"].isin(set(doc_ids))], parse_conditions(args.conditions)
+    )
+    if args.limit is not None:
+        scope = scope.head(max(1, int(args.limit)))
+    doc_ids = sorted(scope["doc_id"].astype(str).unique())
+
+    label = args.label
+    suffix = f"__{label}" if label else ""
+    long_path = config.paths.results_dir / f"ocr_long{suffix}.csv"
+    summary_path = config.paths.results_dir / f"ocr_summary{suffix}.csv"
+    confidence_path = config.paths.results_dir / f"ocr_confidence{suffix}.csv"
+
+    n_calls = len(scope) * len(methods)
     print(
         f"\nComparing {len(methods)} methods over {len(doc_ids)} test-split documents "
-        f"x {conditions.groupby(['degradation', 'level']).ngroups} conditions "
-        f"= {len(conditions)} images ({len(conditions) * len(methods)} OCR calls)"
+        f"x {scope.groupby(['degradation', 'level']).ngroups} conditions "
+        f"= {len(scope)} images ({n_calls} OCR calls)"
     )
+    if label:
+        print(f"  label '{label}': this is a SUBSET run, written to {long_path.name}")
     for method in methods:
         print(f"  {method.name:28s} engine={method.engine.name} pre={method.pipeline_name}")
 
-    results = evaluate_methods(
-        config, conditions, methods, doc_ids, show_progress=not args.no_progress
-    )
-    destination = config.paths.results_dir / "ocr_long.csv"
-    config.paths.ensure_dirs()
-    results.to_csv(destination, index=False)
+    if args.probe:
+        return _print_ocr_projection(config, scope, methods, int(args.probe), n_calls)
+
+    store = CheckpointStore(checkpoint_path(config, label or "ocr_compare"))
+    if args.no_resume and store.path.is_file():
+        store.path.unlink()
+        print(f"  --no-resume: discarded the checkpoint at {store.path}")
+    print(f"  checkpoint:  {store.path}")
+
+    with store:
+        results = evaluate_methods(
+            config,
+            scope,
+            methods,
+            doc_ids,
+            show_progress=not args.no_progress,
+            checkpoint=store,
+            timeout_s=args.timeout,
+        )
+    results.to_csv(long_path, index=False)
 
     overall = summarise_ocr(results)
-    overall.to_csv(config.paths.results_dir / "ocr_summary.csv", index=False)
-    by_degradation = summarise_ocr_by_degradation(results)
+    overall.to_csv(summary_path, index=False)
+    confidence = summarise_confidence(results)
+    confidence.to_csv(confidence_path, index=False)
 
-    n_docs = results["doc_id"].nunique()
-    per_method = len(results) // len(methods)
-    print(f"\n  per method  (n={per_method} images per method, {n_docs} documents)")
+    _print_ocr_tables(config, results, overall, confidence, methods, label)
+    print(f"\n  long-format results: {long_path}")
+    print(f"  summary:             {summary_path}")
+    print(f"  confidence by condition: {confidence_path}")
+    return EXIT_OK
+
+
+def _print_ocr_projection(
+    config: Config,
+    scope: pd.DataFrame,
+    methods: list,
+    n_images: int,
+    n_calls: int,
+) -> int:
+    """Time a few real calls per method and print what the full scope will cost.
+
+    Args:
+        config: Validated configuration.
+        scope: The manifest rows the real run would evaluate.
+        methods: The methods the real run would use.
+        n_images: Images to time per method.
+        n_calls: OCR calls the real run would make.
+
+    Returns:
+        Process exit code.
+    """
+    print(f"\n  timing probe: {n_images} images per method, at full page size")
+    timings = probe_methods(config, scope, methods, n_images=n_images)
+    table = timing_frame(timings)
+    print("    " + table.to_string(index=False).replace("\n", "\n    "))
+
+    projection = project(timings, len(scope))
+    print(f"\n  projected cost of the selected scope: {projection.describe()}")
+    print(f"    OCR calls counted from the manifest: {n_calls}")
+    print(f"    per-method rates above are means of {n_images} calls each, not benchmarks")
+    print("    nothing was resized: these are full-size corpus pages")
+    return EXIT_OK
+
+
+def _print_ocr_tables(
+    config: Config,
+    results: pd.DataFrame,
+    overall: pd.DataFrame,
+    confidence: pd.DataFrame,
+    methods: list,
+    label: str | None,
+) -> None:
+    """Print the per-method, per-degradation, confidence and v1-regression tables.
+
+    Args:
+        config: Validated configuration.
+        results: The long-format comparison results.
+        overall: Per-method summary.
+        confidence: Per-(degradation, severity, method) confidence summary.
+        methods: The methods that were evaluated.
+        label: Run label, or ``None`` for the full comparison.
+    """
+    good = ok_rows(results)
+    failed = len(results) - len(good)
+    n_docs = good["doc_id"].nunique()
+    per_method = len(good) // max(1, len(methods))
+    scope_note = f"SUBSET '{label}'" if label else "full selected scope"
+    print(f"\n  per method  ({scope_note}: n={per_method} images per method, {n_docs} documents)")
+    if failed:
+        print(f"    {failed} call(s) did not produce a transcript and are excluded from the means")
     header = (
         f"    {'method':26s} {'engine':11s} {'version':9s} {'CER':>8s} {'WER':>8s} "
         f"{'field acc':>10s} {'conf':>7s} {'ocr ms':>9s}"
     )
     print(header)
     for row in overall.itertuples(index=False):
-        confidence = "n/a" if pd.isna(row.mean_confidence) else f"{row.mean_confidence:.1f}"
+        shown = "n/a" if pd.isna(row.mean_confidence) else f"{row.mean_confidence:.1f}"
         print(
             f"    {row.method:26s} {row.engine:11s} {row.engine_version:9s} "
             f"{row.cer_mean:8.4f} {row.wer_mean:8.4f} {row.field_accuracy_mean:10.4f} "
-            f"{confidence:>7s} {row.ocr_ms_mean:9.1f}"
+            f"{shown:>7s} {row.ocr_ms_mean:9.1f}"
         )
 
     print("\n  mean CER by degradation")
-    print("    " + by_degradation.to_string().replace("\n", "\n    "))
-    print(f"\n  long-format results: {destination}")
-    print(f"  summary:             {config.paths.results_dir / 'ocr_summary.csv'}")
-    return EXIT_OK
+    print(
+        "    " + summarise_ocr_by_degradation(results).round(4).to_string().replace("\n", "\n    ")
+    )
+
+    print("\n  mean OCR confidence by degradation and severity")
+    conf_pivot = confidence.pivot_table(
+        index=["degradation", "level"], columns="method", values="mean_confidence"
+    ).round(2)
+    print("    " + conf_pivot.to_string().replace("\n", "\n    "))
+    print("\n  mean CER by degradation and severity")
+    cer_pivot = confidence.pivot_table(
+        index=["degradation", "level"], columns="method", values="cer_mean"
+    ).round(4)
+    print("    " + cer_pivot.to_string().replace("\n", "\n    "))
+
+    print("\n  does low confidence track high CER?  (Session 7's escalation rule depends on it)")
+    checks = confidence_tracks_cer(results)
+    if not checks:
+        print("    no method reported confidence; nothing to check")
+    for check in checks:
+        print(
+            f"    {check.method:26s} conf {check.confidence_min:6.2f}-{check.confidence_max:6.2f} "
+            f"(range {check.confidence_range:5.2f})  rho_cells={check.rho_cells:+.2f} "
+            f"rho_rows={check.rho_rows:+.2f}  -> {check.verdict}"
+        )
+    if checks and not any(check.informative for check in checks):
+        print(
+            "    PLAINLY: confidence does not track CER for any method here, so a confidence\n"
+            "    threshold alone cannot drive the Session 7 'unreadable document' ESCALATE rule."
+        )
+
+    _print_v1_regression(config, results)
+
+
+def _print_v1_regression(config: Config, results: pd.DataFrame) -> None:
+    """Check the tesseract rows against v1's committed results, cell for cell.
+
+    Args:
+        config: Validated configuration.
+        results: The long-format comparison results.
+    """
+    print("\n  tesseract rows against committed v1 results")
+    if not config.paths.results_long.is_file():
+        print(f"    {config.paths.results_long} is absent; nothing to compare against")
+        return
+    v1 = pd.read_csv(config.paths.results_long)
+    comparison = compare_with_v1(results, v1)
+    if comparison.empty:
+        print("    no tesseract cell matched a v1 cell; nothing compared")
+        return
+    off = v1_disagreements(comparison)
+    print(f"    {len(comparison)} cells matched, {len(off)} disagree beyond 1e-9")
+    if off.empty:
+        print("    tesseract reproduces v1 exactly on every matched cell")
+        return
+    print(f"    worst |CER delta| = {off['cer_delta'].abs().max():.6f}")
+    print("    worst five:")
+    columns = ["doc_id", "degradation", "level", "method", "cer", "v1_cer", "cer_delta"]
+    print("      " + off.head(5)[columns].to_string(index=False).replace("\n", "\n      "))
 
 
 def command_train_classifier(config: Config, args: argparse.Namespace) -> int:

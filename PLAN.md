@@ -117,6 +117,35 @@ Closes the wall-clock defect recorded under *DEFECT FOUND AND FIXED* below.
 - [ ] Regenerate `data/` so the on-disk corpus matches the pin, re-record
       hashes, and make the v1 CER reproduction a permanent test
 
+## Session 3a-fix — `eval-ocr` made runnable and the full comparison landed
+
+Session 3a shipped `eval-ocr` and committed with the comparison run still
+executing. This session closes that: it makes a 1152-call job survivable and
+then reports the numbers it produced.
+
+- [x] The abandoned 6-document run renamed `results/ocr_long__subset_6docs.csv`
+      and `results/ocr_summary__subset_6docs.csv`, so a 6-document subset can
+      never be read as the full comparison. Kept, not deleted.
+- [x] `eval-ocr --probe N` times N full-size images per method and prints
+      seconds per call, CPU seconds, cores used and peak RSS; the expected
+      total is projected from the **real** call count (images × methods) and
+      printed before the job is started. No image is resized to go faster.
+- [x] Resumable: every completed call appended to a checkpoint under
+      `outputs/ocr_eval/` and skipped on restart; progress bar counting OCR
+      calls with an ETA; per-call `--timeout`; `--limit` and `--conditions`
+      flags; `--label` for subset runs; an INFO log line per call naming
+      engine, version, method and image.
+- [x] Same images, same split, same `read_detailed(include_words=True)` call
+      for every engine; engine name and version on every row, and in the
+      resume key, so an engine upgrade re-runs its rows.
+- [x] Tesseract rows checked against committed v1 cell for cell by
+      `compare_with_v1`, printed on every run. **They do not match today, and
+      the cause is corpus drift, not this harness** — see the decision note.
+- [x] Mean OCR confidence reported per degradation and severity, with a
+      Spearman check of whether confidence tracks CER. It does not, and that is
+      stated plainly, because the Session 7 escalation rule depends on it.
+- [x] 43 new tests (485 total), offline, no network, no API key.
+
 ## Session 3b — Classifier (done)
 
 - [x] `DocumentClassifier` Protocol with two implementations selected by `classifier.model`
@@ -231,6 +260,77 @@ Later sessions append here. Record defaults chosen without asking, and why.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
 - **Decision records live here, not in commit messages,** so a future session
   reads one file to catch up.
+
+### Session 3a-fix — 2026-12-05
+
+**Delivered.** `eval-ocr` made survivable at full scale, and the full-test-split
+comparison run and reported. 43 new tests, 485 total, all offline.
+
+- **The abandoned 6-document run was renamed, not deleted.**
+  `results/ocr_long__subset_6docs.csv` and
+  `results/ocr_summary__subset_6docs.csv`. It is a real measurement of 6 of the
+  18 test-split documents and worth keeping; under its old name it sat in
+  exactly the place the full comparison writes to, which is how a subset gets
+  quoted as a result.
+- **The cost was measured before the job was run, and the measurement is a CLI
+  feature, not a one-off script.** `eval-ocr --probe 5`, on this machine
+  (Apple M5, 10 cores, 17.2 GB, macOS 26.7.3 arm64, CPU only):
+
+  | method | s/call | CPU s/call | cores | peak RSS | RSS growth |
+  | --- | --- | --- | --- | --- | --- |
+  | `tesseract_raw` | 1.138 | 1.135 | 1.00 | 159 MB | 0.6 MB |
+  | `tesseract_pipeline_full` | 1.397 | 3.353 | 2.40 | 208 MB | 49 MB |
+  | `paddleocr_raw` | 6.846 | 6.865 | 1.00 | 2223 MB | 1615 MB |
+  | `paddleocr_pipeline_full` | 7.170 | 9.095 | 1.27 | 3761 MB | 1538 MB |
+
+  n=5 calls per method, full-size pages. **These are rates to plan against, not
+  a benchmark**; the sample size is printed with every figure the probe emits.
+  Two things worth carrying forward: the DIP pipeline is the only part that
+  parallelises (2.4 cores on the tesseract row, from OpenCV's own threading),
+  and PaddleOCR's resident set reaches **3.8 GB**, which is the real constraint
+  on ever running two engines concurrently on a 17 GB machine.
+- **Projected from the real call count, not from a guess:** the full test split
+  is 18 documents × 16 conditions = 288 images × 4 methods = **1152 OCR calls**,
+  projected **1 h 19 m**. That is under the 2-hour threshold at which a
+  representative subset was to be proposed instead, so the full job was run.
+  The earlier 31-minute 6-document run is consistent with this (96 images ×
+  4 methods = 384 calls).
+- **No image is resized anywhere in the harness.** A CER measured on a
+  downsampled page is a CER for a job nobody is going to run, and it would not
+  be comparable with any committed number.
+- **Resumability is per call, not per batch.** One row appended and flushed to
+  `outputs/ocr_eval/<label>.csv` immediately after each call. A checkpoint
+  written every N images loses up to N images, and at 7 s a call that is the
+  difference between resuming and starting over.
+- **The resume key includes the engine version**:
+  `(doc_id, degradation, level, method, engine_version)`. Without it, upgrading
+  PaddleOCR mid-run would silently leave two engines' numbers averaged into one
+  cell. A test pins this: bumping the version re-runs the rows.
+- **A failed or timed-out call is a row, never a gap.** Status `ok`, `timeout`
+  or `error` on every row, metrics `NaN` rather than `0.0`. A dropped row would
+  shrink the sample and move every mean without saying so, and a zero CER on a
+  failure reads as a perfect transcript. `summarise` reports `n` and
+  `n_failed` side by side.
+  - A bug this found in my own code: the first `summarise` grouped over
+    successful rows only, so a method whose *every* call failed vanished from
+    the table altogether — a total failure rendered as a method nobody ran.
+    Fixed to group over all rows and average over the successful ones.
+- **The per-call timeout is a `SIGALRM`, and it is documented as a guard rather
+  than a deadline.** A thread-based timeout cannot cancel the thread, so a
+  wedged call would go on competing for the cores the rest of the run needs —
+  on a job whose whole problem is that it already saturates the CPU, that
+  trades a stall for a leak. The honest limitation: the signal aborts Tesseract
+  promptly because it is a subprocess, but can only interrupt in-process
+  PaddleOCR when it next returns to the interpreter. Default 120 s, about 17×
+  the worst page observed.
+- **Default chosen without asking: `--label` writes `ocr_long__<label>.csv`.**
+  A subset run cannot overwrite the full comparison, and it carries its own
+  checkpoint, which is what makes "run a subset first, the full job later"
+  safe rather than destructive.
+- **Confidence thresholds for the "is confidence usable" check are chosen
+  defaults, not measured constants:** Spearman rho ≤ −0.5 *and* a spread of
+  ≥ 5.0 confidence points across conditions. Both are required on purpose — a
+  perfectly monotone relationship spanning 0.2 points cannot drive a threshold.
 
 ### Session 3b — 2026-12-03
 

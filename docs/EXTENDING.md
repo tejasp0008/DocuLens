@@ -119,6 +119,32 @@ long format as `results_long.csv`. It writes a separate file on purpose —
 for byte, and appending another engine's rows to it would make that claim
 untestable.
 
+**Measure the cost before running the job.** `doculens eval-ocr --probe N`
+times N real full-size images per method, reports seconds per call with CPU and
+peak RSS, and projects the selected scope from the real number of OCR calls
+(images × methods). A new engine that is an order of magnitude slower than
+Tesseract changes the shape of the evaluation, not just its runtime, and the
+projection is how that is discovered before an hour is spent rather than after.
+
+**Any engine slow enough to need it gets resumability for free.** The harness
+appends every completed call to a checkpoint under `outputs/ocr_eval/` and
+skips it on restart. The resume key is
+`(doc_id, degradation, level, method, engine_version)` — the version is in
+there so bumping your engine re-runs its rows instead of mixing two builds'
+numbers into one mean. Two obligations fall on a new engine:
+
+1. **`version()` must change when the recogniser changes.** A constant string
+   would let an upgrade pass unnoticed through a resumed run.
+2. **Raise `OCRError`, do not return junk, when a page cannot be read.** The
+   harness records a failed or timed-out call as a row carrying a `status` and
+   no metrics. An engine that returns `""` instead would be scored as having
+   read a blank page, which is a CER of 1.0 reported as a measurement.
+
+The per-call timeout (`--timeout`) is a guard against a wedged run, not a
+deadline: it is a `SIGALRM`, so it aborts a subprocess engine like Tesseract
+promptly but can only interrupt an in-process engine like PaddleOCR when it
+next returns to the interpreter. Do not rely on it to bound a single call.
+
 ---
 
 ## 2a. The widened OCR interface

@@ -229,22 +229,46 @@ Three details that are deliberate rather than incidental:
 
 ```bash
 pip install -e '.[ml]'          # adds PaddleOCR; the core install stays light
+doculens eval-ocr --probe       # time 5 images per method, project the job, exit
 doculens eval-ocr               # whole test split (slow, see below)
-doculens eval-ocr --docs 6      # a fixed subset, for a quicker answer
+doculens eval-ocr --docs 6 --label subset_6docs   # a labelled subset
 ```
 
 This runs every installed engine against raw and preprocessed input — the 2x2
 that `docs/EXTENDING.md` has been predicting since v1 — and writes
 `results/ocr_long.csv` in the same long format as `results_long.csv`, plus
-`results/ocr_summary.csv`. It is a separate file on purpose:
-`results_long.csv` is a committed artefact that `make all` must reproduce byte
-for byte, and appending another engine's rows would make that claim untestable.
+`results/ocr_summary.csv` and `results/ocr_confidence.csv`. They are separate
+files on purpose: `results_long.csv` is a committed artefact that `make all`
+must reproduce byte for byte, and appending another engine's rows would make
+that claim untestable.
 
-**PaddleOCR is slow here.** About 6.8 s per page against Tesseract's 0.4 s on
+**Measure before you run.** `--probe N` times N real full-size images per
+method, prints seconds per call with CPU and peak memory, and projects the
+selected scope from the real number of OCR calls. Nothing is ever resized to go
+faster — a CER measured on a shrunken page is a CER for a job nobody runs.
+
+**PaddleOCR is slow here.** About 6.8 s per page against Tesseract's 1.1 s on
 an Apple M5, and it already saturates every core, so thread parallelism buys
-nothing — measured, not assumed. The whole test split across four methods is
-over an hour, which is why `--docs` exists and why the sample size is printed
-with every table.
+nothing — measured, not assumed. The whole test split is 288 images × 4 methods
+= 1152 OCR calls, projected at 1 h 19 m by the probe.
+
+**The run is resumable, because at that length it has to be.** Every call is
+appended to a checkpoint under `outputs/ocr_eval/` the moment it is computed,
+and a restart skips what is already recorded:
+
+| flag | what it does |
+| --- | --- |
+| `--limit N` | at most N images, after `--docs` and `--conditions` |
+| `--conditions none blur:1 blur:3` | pick capture conditions, by name or `name:level` |
+| `--timeout S` | per-call budget; a call that overruns is recorded as `timeout`, not dropped |
+| `--label NAME` | write `ocr_long__NAME.csv` and keep a separate checkpoint, so a subset never overwrites the full comparison |
+| `--no-resume` | discard the checkpoint and start over |
+
+The checkpoint key includes the engine **version**, so upgrading an engine
+re-runs its rows instead of leaving two engines' numbers in one table. A call
+that times out or fails is written as a row with a `status` and no metrics —
+never silently dropped, which would shrink the sample and move every mean in
+the table without saying so.
 
 Alongside CER and WER, the comparison reports **field accuracy**: of the
 ground-truth field values printed on the page, how many survive into the
