@@ -896,14 +896,238 @@ changes nothing material, but it is why `normalised_recall` sits slightly
 above `recall` on clean pages and is not a bug in the extractor.
 
 
-## Session 5 — RAG
+## Session 5 — RAG (done)
 
-- [ ] `Embedder` and `VectorStore` Protocols, config-selected, with a deterministic offline default
-- [ ] `Retriever.search` returns `RetrievedChunk` with `source` always populated for citation
-- [ ] Retrieval quality measured (recall@k and MRR) on the labelled scenarios; numbers written to `results/`
-- [ ] Index build reproducible and cached; no network at test time
-- [ ] Retrieved text treated as untrusted data, with a prompt-injection fixture proving it cannot redirect tool use
-- [ ] **The retrieval eval set must cover all corpus clauses, not only the rule ids.** Seven of the 52 clauses are referenced by rules; an eval built from those alone would measure retrieval over 13% of the corpus and report it as retrieval quality. Exclusions, waiting periods and the unreferenced identity clauses are exactly the passages a claim question is most likely to need and the ones no rule will ever point at.
+- [x] `Embedder` and `VectorStore` Protocols, config-selected, with a
+      deterministic offline default available
+- [x] `Retriever.search` returns `RetrievedChunk` with `source` always
+      populated for citation
+- [x] Retrieval quality measured on a labelled query set; numbers in
+      `results/retrieval_*.csv`
+- [x] Index build reproducible and cached, with a manifest that refuses a
+      stale or cross-embedder load; no network at test time
+- [x] **Retrieval eval covers all 52 clauses**, two queries each, not only the
+      rule-linked seven
+- [x] Hybrid BM25 + dense with reciprocal rank fusion; reranker behind a flag,
+      off by default
+- [x] Grounded-justification check with a score and typed violations
+- [x] CLI `build-index`, `search`, `eval-retrieval`; 79 new tests (744 total),
+      offline, no network, no key
+- [ ] **Still open:** retrieved text is wrapped by `guarded_messages` wherever
+      it reaches a model, but no injection fixture exists *through the
+      retrieval path* yet. The clause corpus is authored by this project and
+      contains no injected text, so the fixture needs a deliberately poisoned
+      clause. Session 6 or 7 work, and listed here rather than ticked.
+
+### READ THIS BEFORE ANY NUMBER BELOW
+
+**The corpus and the queries are both synthetic and both written by the same
+author.** The 52 clauses were written for this project; the 116 queries were
+written against those clauses, by me, with them in view. That is the strongest
+caveat on every figure in this section and it cuts one way: a query written
+while looking at the clause it should find will share that clause's framing
+even when the author is deliberately paraphrasing. **These numbers are
+optimistic for real policy wordings and real claim-handler questions, and the
+size of the gap is not quantified**, because quantifying it needs a corpus and
+a query set this project does not have.
+
+Three mitigations are in place. None of them closes that gap:
+
+- Every query is phrased as the *issue*, never as a restatement of the clause.
+  Enforced by a test: **no query shares a five-word span with any clause it is
+  labelled against**, and no query contains a clause identifier.
+- The clause id is excluded from the indexed text, so a lexical retriever
+  cannot win by matching an identifier the query happens to carry.
+- Queries were split into dev and test **before** any tuning. Fusion was tuned
+  on dev alone and test was scored **once**. A test in
+  `tests/test_retrieval_evalset.py` makes `tune_fusion` raise if it is handed
+  anything but dev queries, so the discipline is enforced rather than
+  conventional.
+
+### The query set
+
+| | count |
+| --- | --- |
+| queries | 116 |
+| single-clause | 104 (2 per clause x 52) |
+| multi-clause | 12 |
+| dev / test | 58 / 58 |
+| clauses covered | **52 of 52**, and all 52 appear in *both* splits |
+
+`data/retrieval/queries.csv`. Both splits cover the whole corpus, so a
+per-clause weakness cannot hide in whichever split is not being reported.
+
+### Chunking: one clause, one chunk
+
+Not a default, a decision. The corpus is 52 self-contained provisions averaging
+232 characters with a maximum under 700, each with its own identifier and
+citable source. Splitting one would produce fragments less retrievable than the
+whole and would break the property the agent depends on — a retrieved passage
+must name the rule it came from. The chunk id *is* the clause id. This is the
+first thing to revisit if the corpus ever holds real multi-page wordings.
+
+What *is* built here is the indexed text, which is not the clause body: title
+and category are prepended, because POL-001 is titled "Commencement of cover"
+and its body says "commences", so a query about when cover *starts* has only
+the title to match on. BM25 and the embedder see identical text, or their
+fusion would be combining rankings over two different corpora.
+
+### Fusion tuned on dev only
+
+36 grid points over `rrf_k` x `bm25_weight` x `dense_weight`, maximising
+recall@5 on the 58 dev queries. Best: **`rrf_k=10`, `bm25_weight=0.5`,
+`dense_weight=1.5`** (dev recall@5 0.8793, MRR 0.6335).
+
+**The paper's default `rrf_k=60` was actively bad here, and the reason is
+worth recording.** With 52 documents and a candidate depth of 20, the gap
+between rank 1 and rank 20 is 1/61 vs 1/80 — smaller than the bonus a document
+gets for appearing in both lists at all. So a clause the dense arm ranked
+*first* lost to one both arms ranked poorly. Observed directly: "the driver had
+been drinking when it happened" put POL-039 (driving under the influence) first
+in the dense arm at 0.4673, and `rrf_k=60` fusion dropped it below POL-007
+(mid-term cancellation), which both arms had returned weakly. `rrf_k=10`
+restores rank sensitivity. A test pins this behaviour in both directions.
+
+The weights say what the per-arm numbers say: dense carries this corpus and
+lexical matching is the junior partner.
+
+### TEST SPLIT — 58 queries, scored once
+
+`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384 dims,
+numpy exact store, fusion as tuned above.
+
+| retriever | recall@1 | recall@3 | recall@5 | recall@10 | precision@5 | **MRR** |
+| --- | --- | --- | --- | --- | --- | --- |
+| bm25 | **0.5948** | 0.8190 | 0.8276 | 0.8966 | 0.1828 | 0.7340 |
+| dense | 0.5172 | 0.8190 | 0.8879 | 0.9310 | 0.1966 | 0.6893 |
+| hybrid | 0.5690 | **0.8707** | **0.9310** | **0.9655** | **0.2069** | **0.7464** |
+
+**Hybrid does not win everywhere, and saying so matters.** BM25 is the best
+retriever at recall@1 on test (0.5948 against hybrid's 0.5690): when the query
+happens to share vocabulary with its clause, exact lexical matching puts it
+first and fusion can only dilute that. Hybrid wins at every deeper cut-off and
+on MRR, which is the trade to make for an agent that reads the top five rather
+than the top one.
+
+By query kind, with n, because one of these groups has six members:
+
+| retriever | kind | n | recall@5 | precision@5 | MRR |
+| --- | --- | --- | --- | --- | --- |
+| hybrid | single | 52 | 0.9231 | 0.1846 | 0.7364 |
+| hybrid | multi | **6** | 1.0000 | 0.4000 | 0.8333 |
+| dense | single | 52 | 0.8846 | 0.1769 | 0.6951 |
+| dense | multi | **6** | 0.9167 | 0.3667 | 0.6389 |
+| bm25 | single | 52 | 0.8269 | 0.1654 | 0.7161 |
+| bm25 | multi | **6** | 0.8333 | 0.3333 | 0.8889 |
+
+**The multi-clause rows are six queries each. Hybrid's 1.0000 is 6 for 6 and
+is not a result**; one query moves it by 0.167. They are reported because the
+alternative is to report only the easy half of the eval.
+
+**precision@k on a single-clause query is capped at 1/k by construction** —
+with one relevant clause, precision@5 cannot exceed 0.2. It is reported rather
+than hidden, and it is only informative on the multi-clause rows.
+
+### DEV SPLIT, for comparison — and the variance is large
+
+| retriever | recall@1 | recall@5 | recall@10 | MRR |
+| --- | --- | --- | --- | --- |
+| bm25 | 0.4138 | 0.6724 | 0.7931 | 0.5532 |
+| dense | 0.4310 | 0.8448 | 0.9310 | 0.6152 |
+| hybrid | 0.4397 | 0.8793 | 0.9310 | 0.6335 |
+
+BM25's recall@5 is 0.6724 on dev and 0.8276 on test — **a 15-point swing
+between two 58-query halves of the same set**. Hybrid moves 5 points the same
+way. With 58 queries a single query is worth 1.7 points of recall, so
+differences of a few points between retrievers here are not separable, and the
+ranking at recall@5 and MRR (hybrid > dense > bm25, consistent across both
+splits) is the part worth believing.
+
+### Embedders and stores
+
+| component | default | alternative |
+| --- | --- | --- |
+| embedder | `sentence_transformers` (384d, ~915 MB cached) | `tfidf` — TF-IDF + truncated SVD, offline, deterministic |
+| store | `numpy` — exact brute force | `faiss` — flat inner product |
+
+**The offline fallback is not reported as "dense".** TF-IDF+SVD is classical
+latent semantic indexing, not a neural embedding, and an LSA arm labelled
+"dense" would invite a conclusion about neural retrieval from a word-count
+model. Each embedder reports its own `name` and `version`, both written into
+the index manifest, and the manifest is checked on load: **an index built with
+one embedder cannot be queried with another.** That failure does not announce
+itself otherwise — the search succeeds, the scores look like scores, and the
+ranking is meaningless.
+
+`numpy` is the default store because for 52 vectors of 384 dimensions it is a
+78 KB matrix, and an exhaustive dot product over it is both faster and *exact*
+where an approximate index would be neither. `faiss` is implemented and
+selectable so the Protocol is shown to work against a real vector database
+rather than only against the implementation written to fit it; it returns the
+same top-3 as `numpy` on the spot checks.
+
+### Groundedness
+
+Two failures, checked separately because they need different fixes:
+
+- **`unknown_rule`** — the citation names a clause that does not exist.
+- **`unretrieved_rule`** — the clause is real but the retriever never returned
+  it for this query. Checked against the retrieved set, not the corpus,
+  because a citation naming a real clause the pipeline never surfaced is a
+  lucky guess, and crediting it would hide a retrieval failure behind a
+  plausible answer.
+- **`quote_not_found`** — the quoted span is not in that clause's text.
+  Matching forgives whitespace and case and nothing else: a check loose enough
+  to accept a paraphrase would accept "cover begins the day the premium is
+  paid" as a quotation of POL-001, which says the opposite of POL-002.
+- **`quote_too_short`** — under 12 characters. "shall" appears throughout the
+  corpus and identifies nothing.
+
+**A justification with no citations scores 0.0, not 1.0.** The tempting
+convention — "none of its citations were wrong" — would rank an answer with no
+evidence as perfectly grounded.
+
+### Session 5 decisions
+
+- **BM25 is implemented here rather than installed.** Forty lines against a
+  pinned dependency, for a formula that is fixed. It also keeps the tokeniser
+  visible, which is most of what BM25 is: no stemming and no stop-word list,
+  because "shall" and "not" carry meaning in legal prose and a stemmer would
+  collapse "insured" and "insurer" — two different parties — into one token.
+- **BM25's `k1` and `b` are exposed but deliberately not tuned.** With 52
+  documents, fitting two more parameters on 58 dev queries would fit the eval
+  set rather than improve retrieval.
+- **The reranker is off by default.** It is one cross-encoder forward pass per
+  candidate, and this evaluation has not shown the fused ordering to be the
+  weak link. Paying for a model to fix an undemonstrated problem is how a
+  pipeline gets slow for nothing.
+- **Dependency pins were chosen by checking what they would move.**
+  `sentence-transformers==3.3.1` downgrades `huggingface-hub` from 2.5.0 to
+  0.36.2, which `timm` also depends on; `6.3.0` installs alongside the
+  existing numpy 2.2.6, cv2 5.0.0 and torch 2.15.0 without touching any of
+  them. Verified by re-running the full suite, including the v1 reproduction
+  tests, after installing. `requirements.txt` was not edited; the pins are in
+  the `ml` extra.
+- **The model download is 915 MB**, not the ~470 MB the model card implies,
+  because the repository ships several weight formats. Under the 1 GB bar set
+  for this session, so it went ahead without asking, but it is recorded
+  because it is close to the line.
+
+### Two environment quirks found and handled
+
+- **sklearn's randomized SVD emits three spurious RuntimeWarnings** on a
+  matrix this sparse ("divide by zero", "overflow", "invalid value"). The
+  output vectors are clean — checked for NaN and inf — and `algorithm="arpack"`
+  reaches the identical 0.9875 explained variance with no warnings and is
+  deterministic as well. Switched.
+- **numpy 2.2.6 on this machine emits the same three warnings from *any*
+  float32 matmul**, including `np.random.normal(size=(52, 384)) @ its own
+  first row` with no project code involved: the BLAS path leaves FPU exception
+  flags set and numpy reports them. The result is finite and bit-identical.
+  Suppressed narrowly in `NumpyStore.search`, and the invariant the warning
+  would have flagged is **asserted instead** — a non-finite score now raises.
+  Suppressing a warning without checking the thing it warned about is how a
+  real numerical fault gets missed.
 
 ## Session 6 — MCP server
 
@@ -923,6 +1147,11 @@ above `recall` on clean pages and is not a bug in the extractor.
 - [ ] **Agent tests use `ScriptedLLM`, not `MockLLM`.** The four ESCALATE rules and the injection defences are only meaningfully tested against a model that returns a *specific* wrong answer: a hallucinated field, or a reply that complies with an instruction embedded in a document. A hash-derived mock cannot produce either, so a suite built on it would pass while proving nothing about the safety behaviour.
 - [ ] **No agent quality number from a mock or a script.** Scripted fixtures prove the loop handles a given reply correctly; they say nothing about how often a real model produces that reply. Agent quality comes from the real-LLM sample only, labelled with model and sample size.
 - [ ] **ESCALATE when raw-input and pipeline OCR disagree on an amount beyond a configured tolerance.** Session 4b measured why: on the same pages, `tesseract_pipeline_full` reads an amount exactly 29.6% of the time against `tesseract_raw`'s 90.0%, and `paddleocr_pipeline_full` is off by more than 10x on 59.1% of amounts with a median ratio of 0.001. Both transcripts are already stored by `eval-ocr` at no extra OCR cost, so reading an amount twice is free. Agreement within tolerance is weak evidence the value is right; disagreement is strong evidence it is not, and the agent must not pick a side. Tolerance belongs in config (a relative one, since the common failure is a factor of 100, not a few paise). This is an ESCALATE, never a silent preference for one engine.
+- [ ] **Primary OCR is Tesseract on the raw image; the pipeline read is a fallback, not the default.** Session 4b settled this on held-out and bundle data, not on the development split. Raw Tesseract is the better input on every readable condition and on every one of the four scored layouts: it reads an amount exactly 88-94% of the time against the pipeline's 16-30%, and its field F1 leads on clean, blur, jpeg and noise pages. It has exactly one failure mode, and it is total -- on `lowlight` 2-3 it collapses to **0.0000** field F1 while the pipeline holds 0.79-1.00. So the agent reads raw first and falls back to the pipeline read, rather than preprocessing everything and paying 0.15-0.49 F1 on every readable page for insurance against two conditions. **PaddleOCR is not in the default agent path**: it loses to Tesseract on CER, WER and field accuracy, the pipeline costs it a further 5.5 CER points, and 59.1% of the amounts it reads through the pipeline are off by more than 10x. It stays available by config for comparison work.
+- [ ] **For the record, there was no "retry with the learned engine" line in PLAN.md to replace.** The nearest thing was a *prediction* in `docs/EXTENDING.md` -- "a learned recogniser trained on photographs may do better on the raw image than on a binarised one, which is exactly why the comparison is worth running". The comparison has now been run and the prediction did not hold: PaddleOCR was worse than Tesseract on raw input, and preprocessing hurt it more than it hurt Tesseract. That doc now records the measured answer instead of the guess.
+- [ ] **The confidence gate reads Tesseract raw confidence and nothing else.** It is the only one of the four methods where confidence both moves and tracks error: 14.98 points of range across the 16 conditions at Spearman rho -0.86. The others cannot carry a gate -- `paddleocr_raw` spans 2.61 points and `paddleocr_pipeline_full` 3.16, which is flat, and `tesseract_pipeline_full` moves 5.98 points at rho -0.09, which is no relationship at all. So reading a confidence value off a pipeline or PaddleOCR transcript and thresholding it would be thresholding noise. The fallback trigger is therefore: raw mean confidence below the configured threshold, on the raw transcript only.
+- [ ] **The amount cross-check uses a relative tolerance of 1 per cent.** Chosen against the measured distribution rather than picked: of the amounts Tesseract reads, 93.4% (raw) and 93.8% (pipeline) land within 1% of the printed figure, while the failures that matter are factors of 100 to 1000 (median ratio 0.001 for `paddleocr_pipeline_full`). A 1% band therefore separates "the paise were lost" from "the magnitude is wrong" almost perfectly, and it is relative because the error is multiplicative. Disagreement beyond 1% between the raw and pipeline reads is an ESCALATE; the agent never picks a side.
+- [ ] **The groundedness check must verify an evidence span sits next to its field's label, not merely somewhere on the page.** Session 4b measured why substring containment is not enough: **1,317 wrong answers were another field's correct value** on the same document, and every one of them passed the containment check because the text genuinely was there. It is 46.7% of `paddleocr_raw`'s wrong answers and 20.0% of `paddleocr_pipeline_full`'s, and zero for both Tesseract methods. So a span must be *locally* grounded -- within the same line as its field's printed label, or within a configured character window of it -- before it counts as evidence. A value grounded only globally is not evidence that the field was read, it is evidence that the number appears on the page.
 - [ ] **The decisive claim amount is never sufficient to ACCEPT on a single OCR read.** A single read of a money field is the weakest link in the whole pipeline: a lost decimal point moves `INR 20,248.89` to `INR 20,248` without CER noticing, and a cross-contaminated read moves it to `INR 77.46`. Neither is detectable from the value alone, and neither raises the OCR confidence score (confidence is flat or uncorrelated on three of four methods). So an ACCEPT that turns on an amount requires corroboration -- a second OCR read that agrees, or the amount appearing consistently on a second document in the bundle, such as the repair estimate against the invoice. Without corroboration the decision ESCALATES, regardless of how confident any single component is.
 
 ## Session 8 — Evaluation

@@ -333,3 +333,57 @@ def test_the_readme_labels_the_test_number_as_development(readme):
     assert "development number" in flat
     assert "held out" in flat
     assert "do not overfit" in flat
+
+
+# ------------------------------------------------------- clause retrieval
+
+RETRIEVAL_LONG = PROJECT_ROOT / "results" / "retrieval_long.csv"
+
+
+def test_the_quoted_retrieval_numbers_match_the_test_split_results(readme):
+    """Every cell of the README's retrieval table, against the scored run."""
+    if not RETRIEVAL_LONG.is_file():
+        pytest.skip("results/retrieval_long.csv is absent; run `doculens eval-retrieval`")
+    from doculens.eval.retrieval_eval import summarise
+
+    table = summarise(pd.read_csv(RETRIEVAL_LONG)).set_index("retriever")
+    wrong = []
+    for retriever in ("bm25", "dense", "hybrid"):
+        for column in ("recall@1", "recall@5", "recall@10", "mrr"):
+            actual = float(table.loc[retriever, column])
+            if f"{actual:.4f}" not in readme:
+                wrong.append(f"{retriever} {column} = {actual:.4f}")
+    assert not wrong, "README retrieval table disagrees with the results:\n  " + "\n  ".join(wrong)
+
+
+def test_the_readme_states_the_synthetic_caveat_on_retrieval(readme):
+    """The strongest caveat on these numbers must travel with them."""
+    flat = " ".join(readme.split())
+    assert "written by the same author, so these numbers are optimistic" in flat
+    assert "gap is not quantified" in flat
+
+
+def test_the_readme_admits_bm25_wins_at_rank_one(readme):
+    """Claiming hybrid wins everywhere would overstate the result."""
+    flat = " ".join(readme.split())
+    assert "Hybrid does not win everywhere" in flat
+    if not RETRIEVAL_LONG.is_file():
+        pytest.skip("retrieval results absent")
+    from doculens.eval.retrieval_eval import summarise
+
+    table = summarise(pd.read_csv(RETRIEVAL_LONG)).set_index("retriever")
+    assert float(table.loc["bm25", "recall@1"]) > float(table.loc["hybrid", "recall@1"]), (
+        "the README says BM25 leads at recall@1; the results no longer agree"
+    )
+
+
+def test_the_quoted_corpus_shape_matches_the_clause_corpus(readme):
+    """52 clauses, one chunk each."""
+    from doculens.rag.corpus import load_clauses
+
+    clauses = load_clauses(PROJECT_ROOT / "data" / "corpus", PROJECT_ROOT)
+    if not clauses:
+        pytest.skip("no clause corpus on disk")
+    flat = " ".join(readme.split())
+    assert f"{len(clauses)} self-contained provisions" in flat
+    assert f"all {len(clauses)} clauses have two queries each" in flat

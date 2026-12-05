@@ -37,6 +37,20 @@ ml = [
   "paddlepaddle==3.3.1",
   "opencv-python-headless==5.0.0.93",
   "opencv-contrib-python==5.0.0.93",
+  # Retrieval, added 2026-12-05. Pinned, and the pins were chosen by checking
+  # what they would move: `sentence-transformers==3.3.1` downgrades
+  # huggingface-hub from 2.5.0 to 0.36.2, which `timm` also depends on, so
+  # 6.3.0 is used instead -- it installs alongside the existing numpy 2.2.6,
+  # cv2 5.0.0 and torch 2.15.0 without touching any of them. Verified by
+  # re-running the full suite, including the v1 reproduction tests, after
+  # installing.
+  #
+  # The default embedding model is about 915 MB on disk once cached. Neither
+  # this nor faiss is needed to run the tests: `rag.embedder: tfidf` and
+  # `rag.store: numpy` are offline, deterministic and have no extra
+  # dependency, and that is what the whole suite uses.
+  "sentence-transformers==6.3.0",
+  "faiss-cpu==1.13.0",
 ]
 agent = []
 demo = ["flask>=3.0"]

@@ -399,6 +399,65 @@ from the transcript, so neither is negotiable by the document.
 
 ---
 
+## Clause retrieval
+
+```bash
+doculens build-index                      # embed the 52 clauses and save
+doculens search "the driver had been drinking when it happened"
+doculens eval-retrieval --split test      # score bm25, dense and hybrid
+```
+
+**One clause is one chunk.** The corpus is 52 self-contained provisions
+averaging 232 characters, each with its own identifier and citable source.
+Splitting one would produce fragments less retrievable than the whole and would
+break the property the agent depends on: a retrieved passage must name the rule
+it came from. Title and category are prepended before indexing, because
+POL-001 is titled "Commencement of cover" and its body says "commences" — a
+query about when cover *starts* has only the title to match on. The clause id
+is deliberately left out, so a lexical retriever cannot win by matching an
+identifier the query happens to carry.
+
+**Hybrid is BM25 plus dense, fused by reciprocal rank.** RRF keeps only ranks,
+so BM25's unbounded scores and cosine's [-1, 1] never have to be normalised
+onto a common scale — one parameter instead of a normalisation choice. Fusion
+settings were tuned on a dev query split and the test split was scored once.
+
+### What retrieval achieves
+
+58 test queries, scored once, with `paraphrase-multilingual-MiniLM-L12-v2`:
+
+| retriever | recall@1 | recall@5 | recall@10 | MRR |
+| --- | --- | --- | --- | --- |
+| bm25 | **0.5948** | 0.8276 | 0.8966 | 0.7340 |
+| dense | 0.5172 | 0.8879 | 0.9310 | 0.6893 |
+| hybrid | 0.5690 | **0.9310** | **0.9655** | **0.7464** |
+
+**Hybrid does not win everywhere.** BM25 is best at recall@1: when a query
+shares vocabulary with its clause, exact matching puts it first and fusion can
+only dilute that. Hybrid wins at every deeper cut-off and on MRR, which is the
+trade worth making for an agent that reads the top five.
+
+**The corpus and the queries are both synthetic and written by the same
+author, so these numbers are optimistic** for real wordings and real questions,
+and the gap is not quantified. Three mitigations, none of which closes it: no
+query shares a five-word span with any clause it is labelled against (enforced
+by a test), all 52 clauses have two queries each and appear in both splits, and
+`tune_fusion` raises if handed anything but dev queries. See `PLAN.md`.
+
+**The whole suite runs offline.** `rag.embedder: tfidf` is TF-IDF plus
+truncated SVD — deterministic, no download — and every test uses it. It is
+never reported as "dense": latent semantic indexing is not a neural embedding,
+and the index manifest records which embedder built it so the two cannot be
+confused or cross-queried.
+
+**Citations are checked, not trusted.** A justification's rule id must be in
+the retrieved set — not merely in the corpus, since naming a real clause the
+retriever never returned is a lucky guess — and a quoted span must appear in
+that clause's text, forgiving whitespace and case and nothing else. A
+justification with no citations scores 0.0, not 1.0.
+
+---
+
 ## LLM layer
 
 Everything above the pipeline talks to one interface, `LLMClient`, and never to

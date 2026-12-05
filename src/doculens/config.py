@@ -29,6 +29,15 @@ logger = logging.getLogger(__name__)
 BASELINE_METHOD = "baseline_raw"
 """Reserved method name meaning "OCR the image with no preprocessing"."""
 
+RAG_EMBEDDERS = ("sentence_transformers", "tfidf")
+"""Embedder implementations selectable through ``rag.embedder``."""
+
+RAG_STORES = ("numpy", "faiss")
+"""Vector stores selectable through ``rag.store``."""
+
+RETRIEVERS = ("bm25", "dense", "hybrid")
+"""Retrievers selectable through ``rag.retriever``."""
+
 EXTRACTORS = ("rules", "llm")
 """Field-extractor implementations selectable through ``extraction.extractor``."""
 
@@ -269,6 +278,45 @@ class ClassifierConfig:
     data: ClassifierDataConfig
     baseline: BaselineClassifierConfig
     cnn: CNNClassifierConfig
+
+
+@dataclass(frozen=True)
+class RagConfig:
+    """Retrieval settings: chunking is fixed, everything else is selectable.
+
+    Attributes:
+        embedder: ``sentence_transformers`` or ``tfidf``.
+        model: Sentence-transformers model identifier.
+        batch_size: Encode batch size.
+        svd_dims: Latent dimensions for the offline TF-IDF fallback.
+        store: ``numpy`` (exact, no dependency) or ``faiss``.
+        retriever: ``bm25``, ``dense`` or ``hybrid``.
+        rrf_k: Reciprocal-rank-fusion constant.
+        candidates: How deep each arm goes before fusion.
+        bm25_weight: Fusion weight on the lexical ranks.
+        dense_weight: Fusion weight on the dense ranks.
+        bm25_k1: BM25 term-frequency saturation.
+        bm25_b: BM25 length normalisation.
+        top_k: Default number of results returned.
+        rerank: Whether to run the cross-encoder reranker. Off by default.
+        rerank_model: Cross-encoder identifier, used only when ``rerank``.
+    """
+
+    embedder: str
+    model: str
+    batch_size: int
+    svd_dims: int
+    store: str
+    retriever: str
+    rrf_k: float
+    candidates: int
+    bm25_weight: float
+    dense_weight: float
+    bm25_k1: float
+    bm25_b: float
+    top_k: int
+    rerank: bool
+    rerank_model: str
 
 
 @dataclass(frozen=True)
@@ -518,6 +566,7 @@ class Config:
     llm: LLMConfig
     classifier: ClassifierConfig
     extraction: ExtractionConfig
+    rag: RagConfig
     rules_path: Path
     source_path: Path = field(default_factory=lambda: Path("configs/default.yaml"))
 
@@ -895,6 +944,29 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         max_tokens=int(ext_llm.get("max_tokens", 2048)),
     )
 
+    rag_raw = _require_mapping(raw.get("rag") or {}, "rag")
+    fusion_raw = _require_mapping(rag_raw.get("fusion") or {}, "rag.fusion")
+    bm25_raw = _require_mapping(rag_raw.get("bm25") or {}, "rag.bm25")
+    rag = RagConfig(
+        embedder=str(rag_raw.get("embedder", "tfidf")),
+        model=str(
+            rag_raw.get("model", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
+        ),
+        batch_size=int(rag_raw.get("batch_size", 32)),
+        svd_dims=int(rag_raw.get("svd_dims", 128)),
+        store=str(rag_raw.get("store", "numpy")),
+        retriever=str(rag_raw.get("retriever", "hybrid")),
+        rrf_k=float(fusion_raw.get("rrf_k", 60.0)),
+        candidates=int(fusion_raw.get("candidates", 20)),
+        bm25_weight=float(fusion_raw.get("bm25_weight", 1.0)),
+        dense_weight=float(fusion_raw.get("dense_weight", 1.0)),
+        bm25_k1=float(bm25_raw.get("k1", 1.5)),
+        bm25_b=float(bm25_raw.get("b", 0.75)),
+        top_k=int(rag_raw.get("top_k", 5)),
+        rerank=bool(rag_raw.get("rerank", False)),
+        rerank_model=str(rag_raw.get("rerank_model", "cross-encoder/ms-marco-MiniLM-L-6-v2")),
+    )
+
     return Config(
         seed=seed,
         paths=paths,
@@ -908,6 +980,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         llm=llm,
         classifier=classifier,
         extraction=extraction,
+        rag=rag,
         rules_path=rules_path,
         source_path=source,
     )
@@ -979,6 +1052,24 @@ def _validate(config: Config) -> None:
         raise ConfigError(
             f"extraction.llm.sample_size must be >= 1, got {config.extraction.sample_size}"
         )
+    if config.rag.embedder not in RAG_EMBEDDERS:
+        raise ConfigError(
+            f"rag.embedder must be one of {list(RAG_EMBEDDERS)}, got {config.rag.embedder!r}"
+        )
+    if config.rag.store not in RAG_STORES:
+        raise ConfigError(f"rag.store must be one of {list(RAG_STORES)}, got {config.rag.store!r}")
+    if config.rag.retriever not in RETRIEVERS:
+        raise ConfigError(
+            f"rag.retriever must be one of {list(RETRIEVERS)}, got {config.rag.retriever!r}"
+        )
+    if config.rag.rrf_k < 0:
+        raise ConfigError(f"rag.fusion.rrf_k must be >= 0, got {config.rag.rrf_k}")
+    if config.rag.candidates < 1:
+        raise ConfigError(f"rag.fusion.candidates must be >= 1, got {config.rag.candidates}")
+    if config.rag.top_k < 1:
+        raise ConfigError(f"rag.top_k must be >= 1, got {config.rag.top_k}")
+    if not 0.0 <= config.rag.bm25_b <= 1.0:
+        raise ConfigError(f"rag.bm25.b must be in [0, 1], got {config.rag.bm25_b}")
     if config.llm.provider not in ("mock", "openai_compatible", "anthropic"):
         raise ConfigError(
             f"llm.provider must be one of ['mock', 'openai_compatible', 'anthropic'], "

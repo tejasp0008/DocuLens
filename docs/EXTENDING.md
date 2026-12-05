@@ -107,10 +107,24 @@ Three things a new engine must get right, all learned from PaddleOCR:
    per-word boxes to look uniform would be inventing coordinates the model
    never produced.
 
-**Expect the conclusions to change.** The pipelines here are tuned for Tesseract,
-which is a classical engine that wants clean binarised input. A learned
-recogniser trained on photographs may do *better* on the raw image than on a
-binarised one — which is exactly why the comparison is worth running.
+**The conclusions did change, but not in the direction guessed here.** This
+section used to predict that a learned recogniser trained on photographs might
+do *better* on the raw image than on a binarised one. The comparison has since
+been run over 1152 OCR calls, and it did not hold:
+
+| method | CER | field accuracy |
+| --- | --- | --- |
+| `tesseract_pipeline_full` | 0.0089 | 0.7672 |
+| `tesseract_raw` | 0.0749 | 0.8790 |
+| `paddleocr_raw` | 0.1704 | 0.8480 |
+| `paddleocr_pipeline_full` | 0.2259 | 0.7480 |
+
+PaddleOCR was worse than Tesseract on raw input, not better, and the pipeline
+hurt it *more* than it hurt Tesseract — a further 5.5 CER points. The half of
+the prediction that did hold is that preprocessing is not free: raw Tesseract
+beats the pipeline on field accuracy by 11.2 points, because the pipeline
+erases decimal points. See PLAN.md for the numbers and for what they imply
+about which transcript the agent should trust.
 
 `doculens eval-ocr` runs it: every installed engine against raw and
 preprocessed input, on the test split, into `results/ocr_long.csv` in the same

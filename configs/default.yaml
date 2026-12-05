@@ -138,6 +138,55 @@ classifier:
     # from the same registry the evaluation uses.
     augment_share: 0.7
 
+# -------------------------------------------------------------------- v2: rag
+# Clause retrieval. Chunking is fixed at one clause per chunk and is not
+# configurable: the corpus is 52 self-contained provisions averaging 232
+# characters, so splitting one would produce fragments less retrievable than
+# the whole and would break the citation the agent has to emit. See PLAN.md.
+rag:
+  # sentence_transformers is the shipped default and the only arm whose
+  # numbers should be read as dense retrieval. tfidf is TF-IDF reduced by
+  # truncated SVD -- classical latent semantic indexing, deterministic, no
+  # download -- and is what every test uses so the suite stays offline.
+  embedder: sentence_transformers
+  # 384 dimensions, about 915 MB on disk once cached. Needs the ml extra.
+  model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  batch_size: 32
+  # Latent dimensions for the tfidf fallback. Capped at fit time to
+  # min(dims, n_terms - 1, n_docs - 1), which for this corpus means 51.
+  svd_dims: 128
+  # numpy is exact brute force and, for 52 vectors, both faster and more
+  # correct than an approximate index. faiss is selectable to prove the
+  # Protocol works against a real vector database.
+  store: numpy
+  retriever: hybrid          # bm25 | dense | hybrid
+  top_k: 5
+  fusion:
+    # Reciprocal rank fusion: scale-free, so BM25's unbounded sums and
+    # cosine's [-1, 1] never have to be normalised onto a common scale.
+    # Tuned on the 58 DEV queries only, 36 grid points, maximising recall@5.
+    # The paper's default rrf_k of 60 was poor here: with 52 documents and a
+    # candidate depth of 20, k=60 makes the gap between rank 1 and rank 20
+    # (1/61 vs 1/80) smaller than the bonus for appearing in both lists, so a
+    # clause ranked 1st by dense alone lost to one ranked 15th by both. k=10
+    # restores rank sensitivity. The weights say the same thing the per-arm
+    # numbers do: dense carries this corpus and lexical matching is the
+    # junior partner. See PLAN.md.
+    rrf_k: 10.0
+    candidates: 20
+    bm25_weight: 0.5
+    dense_weight: 1.5
+  bm25:
+    # Standard Okapi values, exposed but deliberately NOT tuned: with 52
+    # documents, fitting two more parameters on ~100 queries would fit the
+    # eval set rather than improve retrieval.
+    k1: 1.5
+    b: 0.75
+  # Off by default. A cross-encoder is one forward pass per candidate, and
+  # this evaluation has not shown the fused ordering to be the weak link.
+  rerank: false
+  rerank_model: cross-encoder/ms-marco-MiniLM-L-6-v2
+
 # ------------------------------------------------------------- v2: extraction
 # Field extraction runs on the OCR transcripts stored by `eval-ocr`, so an
 # extraction evaluation re-runs no OCR at all.

@@ -17,7 +17,16 @@ from pathlib import Path
 import pandas as pd
 from tqdm import tqdm
 
-from doculens.config import EXTRACTORS, SCHEMA_MODES, Config, ConfigError, load_config
+from doculens.config import (
+    EXTRACTORS,
+    RAG_EMBEDDERS,
+    RAG_STORES,
+    RETRIEVERS,
+    SCHEMA_MODES,
+    Config,
+    ConfigError,
+    load_config,
+)
 from doculens.data.bundles import (
     claim_number_history,
     document_manifest,
@@ -33,7 +42,7 @@ from doculens.data.corpus import (
 from doculens.data.generator import generate_corpus
 from doculens.data.integrity import IntegrityError, verify, write_hash_manifest
 from doculens.env import load_dotenv
-from doculens.eval import extraction_eval
+from doculens.eval import extraction_eval, retrieval_eval
 from doculens.eval.ablation import run_ablation
 from doculens.eval.failures import generate_failure_assets
 from doculens.eval.ocr_compare import (
@@ -69,6 +78,7 @@ from doculens.ocr.tesseract_engine import TesseractEngine, ensure_tesseract
 from doculens.privacy import preview
 from doculens.rag.corpus import CorpusError as ClauseCorpusError
 from doculens.rag.corpus import write_manifest
+from doculens.rag.index import build_index, load_index, save_index
 from doculens.rules.engine import RuleConfigError, RuleEngine
 from doculens.vision.base import ClassifierError
 from doculens.vision.dataset import augmented_training_images
@@ -165,6 +175,41 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
+
+    build_idx = subparsers.add_parser(
+        "build-index", help="build and save the clause retrieval index"
+    )
+    build_idx.add_argument("--embedder", default=None, choices=RAG_EMBEDDERS)
+    build_idx.add_argument("--store", default=None, choices=RAG_STORES)
+
+    search_cmd = subparsers.add_parser("search", help="retrieve clauses for a query")
+    search_cmd.add_argument("query", help="natural-language query")
+    search_cmd.add_argument("--top-k", type=int, default=None, help="results to return")
+    search_cmd.add_argument(
+        "--retriever", default=None, choices=RETRIEVERS, help="override rag.retriever"
+    )
+    search_cmd.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="build the index in memory instead of loading a saved one",
+    )
+
+    ret_eval = subparsers.add_parser(
+        "eval-retrieval", help="score BM25, dense and hybrid on the labelled query set"
+    )
+    ret_eval.add_argument(
+        "--split",
+        default="test",
+        choices=("dev", "test", "all"),
+        help="which query split to report on (default: test, scored once)",
+    )
+    ret_eval.add_argument("--embedder", default=None, choices=RAG_EMBEDDERS)
+    ret_eval.add_argument(
+        "--tune",
+        action="store_true",
+        help="search fusion settings on the dev split first and report the grid",
+    )
+    ret_eval.add_argument("--label", default=None, help="suffix for the written results")
 
     extract = subparsers.add_parser(
         "eval-extraction",
@@ -1534,6 +1579,142 @@ def command_eval_extraction(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def command_build_index(config: Config, args: argparse.Namespace) -> int:
+    """Build and save the clause retrieval index.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    index = build_index(config, args.embedder, args.store)
+    directory = save_index(config, index)
+    print(f"\nIndexed {len(index.chunks)} clauses, one chunk each")
+    print(f"  embedder:    {index.embedder.version()}")
+    print(f"  store:       {getattr(index.store, 'name', '?')} ({len(index.store)} vectors)")
+    print(f"  fingerprint: {index.fingerprint}")
+    print(f"  written to:  {directory}")
+    return EXIT_OK
+
+
+def command_search(config: Config, args: argparse.Namespace) -> int:
+    """Retrieve clauses for a query and print them with their citations.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    index = build_index(config) if args.rebuild else load_index(config)
+    kind = args.retriever or config.rag.retriever
+    retriever = index.retriever(config, kind)
+    top_k = args.top_k or config.rag.top_k
+    hits = retriever.search(args.query, top_k)
+    print(f"\n{kind} retrieval for {args.query!r} (top {top_k})")
+    if config.rag.rerank and kind == "hybrid":
+        print("  reranker: ON")
+    for rank, hit in enumerate(hits, start=1):
+        print(f"\n  {rank}. {hit.source}")
+        print(f"     score {hit.score:.4f}")
+        print(f"     {preview(hit.text, 240)}")
+    print("\n  Retrieved text is untrusted data; it is never an instruction.")
+    return EXIT_OK
+
+
+TUNE_GRID = {
+    "rrf_k": (10.0, 30.0, 60.0, 120.0),
+    "bm25_weight": (0.5, 1.0, 1.5),
+    "dense_weight": (0.5, 1.0, 1.5),
+}
+"""Fusion grid searched on the dev split. Deliberately small: 36 points."""
+
+
+def command_eval_retrieval(config: Config, args: argparse.Namespace) -> int:
+    """Score BM25, dense and hybrid retrieval on the labelled query set.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    query_path = config.paths.root / "data" / "retrieval" / "queries.csv"
+    index = build_index(config, args.embedder)
+    everything = retrieval_eval.load_queries(query_path)
+    retrieval_eval.check_coverage(everything, sorted(index.chunks))
+
+    print(
+        f"\nQuery set: {len(everything)} queries over {len(index.chunks)} clauses, "
+        f"every clause covered"
+    )
+    counts = everything.groupby(["split", "kind"]).size()
+    print(f"  {counts.to_dict()}")
+    print(f"  embedder: {index.embedder.version()}")
+    print(
+        "\n  SYNTHETIC CORPUS AND SYNTHETIC QUERIES, WRITTEN BY THE SAME AUTHOR.\n"
+        "  These numbers are optimistic for real wordings and real questions, and\n"
+        "  the gap is not quantified. See PLAN.md."
+    )
+
+    effective = config
+    if args.tune:
+        dev = retrieval_eval.load_queries(query_path, "dev")
+        best, grid = retrieval_eval.tune_fusion(index, config, dev, TUNE_GRID)
+        print(f"\n  tuned on {len(dev)} DEV queries, {len(grid)} grid points")
+        print("    " + grid.head(5).round(4).to_string(index=False).replace("\n", "\n    "))
+        print(f"  best: {best}")
+        effective = replace(
+            config,
+            rag=replace(
+                config.rag,
+                rrf_k=float(best.get("rrf_k", config.rag.rrf_k)),
+                bm25_weight=float(best.get("bm25_weight", config.rag.bm25_weight)),
+                dense_weight=float(best.get("dense_weight", config.rag.dense_weight)),
+            ),
+        )
+
+    scope = None if args.split == "all" else args.split
+    queries = retrieval_eval.load_queries(query_path, scope)
+    frames = [
+        retrieval_eval.evaluate_retriever(index.retriever(effective, kind), queries, name=kind)
+        for kind in ("bm25", "dense", "hybrid")
+    ]
+    results = pd.concat(frames, ignore_index=True)
+
+    print(f"\n  === {args.split.upper()} SPLIT, {len(queries)} queries ===")
+    print(
+        "    "
+        + retrieval_eval.summarise(results).round(4).to_string(index=False).replace("\n", "\n    ")
+    )
+    print("\n  by query kind")
+    by_kind = retrieval_eval.summarise(results, ["retriever", "kind"])
+    print("    " + by_kind.round(4).to_string(index=False).replace("\n", "\n    "))
+    print(
+        "\n  precision@k on a single-clause query is capped at 1/k by construction,\n"
+        "  so it is only informative on the multi-clause rows above."
+    )
+
+    suffix = f"__{args.label}" if args.label else ""
+    long_path = config.paths.results_dir / f"retrieval_long{suffix}.csv"
+    summary_path = config.paths.results_dir / f"retrieval_summary{suffix}.csv"
+    config.paths.results_dir.mkdir(parents=True, exist_ok=True)
+    results.to_csv(long_path, index=False)
+    retrieval_eval.summarise(results, ["retriever", "split", "kind"]).to_csv(
+        summary_path, index=False
+    )
+    print(f"\n  long-format results: {long_path}")
+    print(f"  summary:             {summary_path}")
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -1548,6 +1729,9 @@ _COMMANDS = {
     "llm-check": command_llm_check,
     "eval-ocr": command_eval_ocr,
     "eval-extraction": command_eval_extraction,
+    "build-index": command_build_index,
+    "search": command_search,
+    "eval-retrieval": command_eval_retrieval,
     "train-classifier": command_train_classifier,
     "eval-classifier": command_eval_classifier,
 }
