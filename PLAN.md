@@ -347,6 +347,41 @@ the suite has been fully green since 2026-12-02.
   which is the whole lesson of this defect, applied to the model instead of the
   data.
 
+### FOUND, NOT FIXED: one figure in the submitted write-up is wrong by 0.0001
+
+`paper/paper.html` states the full pipeline "costs at most **0.0167** CER on
+these conditions". The computed value is **0.016628**, which rounds to 0.0166.
+Checked against 23 plausible computations -- mean and median, grouped by
+degradation, by (degradation, level), by level and by document type, with and
+without the `none` condition, max and max-positive -- and **none** yields
+0.0167. The closest is 0.0166. It is a last-digit transcription error.
+
+Nothing in the paper's argument depends on it: the sentence contrasts a cost of
+~0.017 against a saving of 0.3601 on illumination, and that contrast is a
+factor of twenty either way. Every other figure in the write-up was checked and
+holds: the headline table, `88%` (88.1%), `97.6%` on illumination (97.6%),
+`0.3601` saved (0.3601), the ablation deltas and the per-severity sequences.
+
+**Left for a decision, not fixed**, because `paper/` is the submitted v1
+deliverable and the `v1-dip` tag must keep pointing at what was graded. The
+options are (a) correct `paper/paper.html` and rebuild the PDF on `v2-agent`,
+leaving the tag alone, (b) leave it and record the erratum here, which this
+note already does. Recommended: (a), since the paper is rebuilt by
+`make paper` from a tracked source and the correction costs nothing.
+
+**A methodological correction, which matters more than the figure.** This was
+*not* found by the bulk audit I ran first. That audit swept every decimal in
+the write-up and asked whether it appeared anywhere among the aggregates of
+every result file -- means, medians, individual cell CERs and all pairwise
+deltas. It reported "61 of 61 figures traceable", and `0.0167` was among the
+61, because an allowed-set that large matches almost any four-decimal value by
+coincidence. A permissive audit that returns "all clear" is worse than no
+audit: it reads like evidence and is not. The error surfaced only when each
+claim was recomputed individually. `tests/test_readme_numbers.py` is written
+that way on purpose -- one assertion per claim, tolerance 5e-5 so a last-digit
+error cannot pass -- and its tolerance is pinned by a test that proves a
+0.0001 perturbation is caught.
+
 ### Session 3c follow-ups — 2026-12-05
 
 Done while the full OCR comparison ran, so deliberately confined to work that
@@ -375,12 +410,17 @@ original one hide.
   0.0214 -> 0.0232, identity-layout gap 0.0536 -> 0.0580. Three of sixteen
   conditions moved, each by 0.028, which is two pages in seventy. The baseline
   moved at **none** of the sixteen.
-- **v1's own reported numbers were audited and are intact.** All five rows of
-  the README headline table reproduce from `results_long.csv` exactly, the
-  "mean CER drops 88%" claim recomputes to 88.1%, and all ten overall figures
-  appear verbatim in the generated `results/tables.md`. Nothing in the v1
-  write-up needed touching, which is the practical pay-off of 2026-11-10 being
-  the date that restores rather than replaces.
+- **v1's own reported numbers were audited and are almost entirely intact.**
+  All five rows of the README headline table reproduce from `results_long.csv`
+  exactly, the "mean CER drops 88%" claim recomputes to 88.1%, and all ten
+  overall figures appear verbatim in the generated `results/tables.md`. One
+  figure in `paper/paper.html` is wrong by 0.0001 and predates this session --
+  see the erratum note above. The practical pay-off of 2026-11-10 being the
+  date that *restores* rather than replaces is that no v1 number had to be
+  recomputed; the one error is a transcription slip, not drift.
+- **`tests/test_readme_numbers.py` guards the headline table**, claim by claim,
+  tightly enough to catch a last-digit error -- verified by perturbing
+  `pipeline_full` CER by 0.0001 and confirming the failure.
 - **`check-data`'s generator probe sampled 5 of 60 documents, and that is
   exactly how the defect hid.** It regenerated `doc_001` to `doc_005`, so when
   the alarm finally went off it named five files and read like a five-file
