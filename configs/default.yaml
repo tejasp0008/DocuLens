@@ -16,6 +16,17 @@ data:
   n_docs: 60
   locale: en_IN
   doc_types: [claim_form, invoice]
+  # The date every relative date in the generator resolves against. Before this
+  # existed the generator used Faker's "today", so the corpus -- and every CER
+  # computed from it -- changed with the wall clock. See PLAN.md, Session 3c.
+  #
+  # 2026-11-10 is not an arbitrary anchor: it is the day the submitted v1
+  # dataset was generated, and it is the ONLY date in a 66-day scan that
+  # reproduces it. Verified, not assumed -- 75/75 degraded images match
+  # SHA-256 byte-for-byte and all 1440 committed v1 CER/WER rows reproduce to
+  # 1e-9. Changing this value regenerates a different corpus and invalidates
+  # every committed number in results/.
+  reference_date: 2026-11-10
   canvas:
     width: 1240
     height: 1754

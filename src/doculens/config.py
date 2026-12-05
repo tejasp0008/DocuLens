@@ -185,6 +185,7 @@ class DataConfig:
     n_docs: int
     locale: str
     doc_types: tuple[str, ...]
+    reference_date: date
     canvas: CanvasConfig
     margin: int
     line_spacing: int
@@ -642,6 +643,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         n_docs=int(_require_key(data_raw, "n_docs", "data")),
         locale=str(_require_key(data_raw, "locale", "data")),
         doc_types=tuple(str(t) for t in _require_key(data_raw, "doc_types", "data")),
+        reference_date=_parse_reference_date(_require_key(data_raw, "reference_date", "data")),
         canvas=CanvasConfig(
             width=int(_require_key(canvas_raw, "width", "data.canvas")),
             height=int(_require_key(canvas_raw, "height", "data.canvas")),

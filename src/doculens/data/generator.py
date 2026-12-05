@@ -19,11 +19,13 @@ import logging
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from faker import Faker
+from faker.providers.date_time import Provider as _FakerDateProvider
 from PIL import Image as PILImage
 from PIL import ImageDraw, ImageFont
 from tqdm import tqdm
@@ -176,6 +178,35 @@ def format_inr(amount: float) -> str:
     return f"INR {digits}.{paise:02d}"
 
 
+def resolve_relative(reference: date, value: str | date) -> date:
+    """Resolve a Faker relative-date string against a fixed reference date.
+
+    The generator used to pass strings like ``"-2y"`` and ``"today"`` straight
+    to Faker, which resolves them against ``date.today()``. That made every
+    document depend on the day it was generated, so the corpus -- and the CER
+    computed from it -- drifted daily. See the defect note in PLAN.md.
+
+    The offsets are parsed with **Faker's own** ``_parse_date_string`` rather
+    than reimplemented, and the resolved date is handed back to Faker as a
+    ``date`` object, which its ``_parse_date`` returns untouched. The random
+    draw that follows is therefore bit-identical to what the old code produced
+    on the day ``reference`` names: this fix pins the clock, it does not change
+    the arithmetic.
+
+    Args:
+        reference: The date that ``"today"`` should mean.
+        value: A Faker relative-date string, or an already-resolved date.
+
+    Returns:
+        The absolute date.
+    """
+    if isinstance(value, date):
+        return value
+    if value in ("today", "now"):
+        return reference
+    return reference + timedelta(**_FakerDateProvider._parse_date_string(value))
+
+
 def _vehicle_registration(rng: random.Random) -> str:
     """Return a plausible Indian vehicle registration number.
 
@@ -219,12 +250,14 @@ def _gstin(rng: random.Random) -> str:
     return f"{rng.randint(1, 37):02d}{pan}{rng.randint(1, 9)}Z{rng.choice(letters)}"
 
 
-def _claim_form_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
+def _claim_form_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
     """Build the line layout of a motor-insurance claim form.
 
     Args:
         fake: Seeded Faker instance using the configured locale.
         rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
 
     Returns:
         The ordered lines of the document.
@@ -232,7 +265,10 @@ def _claim_form_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     make, models = rng.choice(_VEHICLE_MAKES)
     estimated = rng.randint(8_000, 480_000) + rng.randint(0, 99) / 100
     claimed = estimated * rng.uniform(0.72, 0.99)
-    accident_date = fake.date_between(start_date="-2y", end_date="-10d")
+    accident_date = fake.date_between(
+        start_date=resolve_relative(reference, "-2y"),
+        end_date=resolve_relative(reference, "-10d"),
+    )
     return [
         _title(rng.choice(_INSURERS)),
         _title("MOTOR INSURANCE CLAIM FORM"),
@@ -243,7 +279,7 @@ def _claim_form_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         _field(
             "claim_date",
             "Date of Intimation",
-            fake.date_between(start_date=accident_date, end_date="today").strftime("%d/%m/%Y"),
+            fake.date_between(start_date=accident_date, end_date=reference).strftime("%d/%m/%Y"),
         ),
         _field(
             "policy_type",
@@ -291,13 +327,13 @@ def _claim_form_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         _field(
             "declaration_date",
             "Date",
-            fake.date_between(start_date=accident_date, end_date="today").strftime("%d/%m/%Y"),
+            fake.date_between(start_date=accident_date, end_date=reference).strftime("%d/%m/%Y"),
         ),
         _field("declaration_signatory", "Signature of Insured", fake.name()),
     ]
 
 
-def _invoice_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
+def _invoice_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
     """Build the line layout of a garage repair invoice.
 
     Monetary fields are internally consistent: subtotal is the sum of labour
@@ -307,6 +343,8 @@ def _invoice_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     Args:
         fake: Seeded Faker instance using the configured locale.
         rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
 
     Returns:
         The ordered lines of the document.
@@ -317,7 +355,9 @@ def _invoice_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     subtotal = labour + parts
     cgst = subtotal * _GST_RATE_PERCENT / 100.0
     total = subtotal + 2 * cgst
-    invoice_date = fake.date_between(start_date="-1y", end_date="today")
+    invoice_date = fake.date_between(
+        start_date=resolve_relative(reference, "-1y"), end_date=reference
+    )
     return [
         _title(rng.choice(_GARAGES)),
         _title("TAX INVOICE - ACCIDENT REPAIR"),
@@ -360,13 +400,15 @@ def _invoice_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         _field(
             "delivery_date",
             "Vehicle Delivery Date",
-            fake.date_between(start_date=invoice_date, end_date="+30d").strftime("%d/%m/%Y"),
+            fake.date_between(
+                start_date=invoice_date, end_date=resolve_relative(reference, "+30d")
+            ).strftime("%d/%m/%Y"),
         ),
         _field("service_advisor", "Service Advisor", fake.name()),
     ]
 
 
-def _repair_estimate_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
+def _repair_estimate_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
     """Build the line layout of a pre-repair garage estimate.
 
     An estimate precedes the invoice in a real claim bundle and is what a
@@ -376,6 +418,8 @@ def _repair_estimate_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     Args:
         fake: Seeded Faker instance using the configured locale.
         rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
 
     Returns:
         The ordered lines of the document.
@@ -383,7 +427,9 @@ def _repair_estimate_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     make, models = rng.choice(_VEHICLE_MAKES)
     labour = rng.randint(1_200, 38_000) + rng.randint(0, 99) / 100
     parts = rng.randint(1_800, 280_000) + rng.randint(0, 99) / 100
-    estimate_date = fake.date_between(start_date="-1y", end_date="today")
+    estimate_date = fake.date_between(
+        start_date=resolve_relative(reference, "-1y"), end_date=reference
+    )
     return [
         _title(rng.choice(_GARAGES)),
         _title("REPAIR ESTIMATE - MOTOR CLAIM"),
@@ -422,7 +468,7 @@ def _repair_estimate_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     ]
 
 
-def _pan_card_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
+def _pan_card_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
     """Build the line layout of a PAN-style taxpayer identity record.
 
     This is a *fictional* identity record, not a reproduction of any real
@@ -434,6 +480,8 @@ def _pan_card_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     Args:
         fake: Seeded Faker instance using the configured locale.
         rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
 
     Returns:
         The ordered lines of the document.
@@ -444,7 +492,10 @@ def _pan_card_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         + f"{rng.randint(0, 9999):04d}"
         + rng.choice(letters)
     )
-    issue_date = fake.date_between(start_date="-12y", end_date="-1y")
+    issue_date = fake.date_between(
+        start_date=resolve_relative(reference, "-12y"),
+        end_date=resolve_relative(reference, "-1y"),
+    )
     return [
         _title(_FICTIONAL_TAX_AUTHORITY),
         _title("TAXPAYER IDENTITY RECORD"),
@@ -462,7 +513,10 @@ def _pan_card_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         _field(
             "date_of_birth",
             "Date of Birth",
-            fake.date_between(start_date="-70y", end_date="-19y").strftime("%d/%m/%Y"),
+            fake.date_between(
+                start_date=resolve_relative(reference, "-70y"),
+                end_date=resolve_relative(reference, "-19y"),
+            ).strftime("%d/%m/%Y"),
         ),
         _field("issuing_office", "Issuing Office", f"{fake.city()} Regional Office"),
         _blank(),
@@ -475,7 +529,7 @@ def _pan_card_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     ]
 
 
-def _driving_licence_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
+def _driving_licence_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
     """Build the line layout of a driving-licence-style record.
 
     As with the taxpayer record this is fictional: an invented licensing
@@ -486,13 +540,21 @@ def _driving_licence_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     Args:
         fake: Seeded Faker instance using the configured locale.
         rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
 
     Returns:
         The ordered lines of the document.
     """
     state = rng.choice(_STATE_CODES)
-    issue_date = fake.date_between(start_date="-15y", end_date="-2y")
-    valid_till = fake.date_between(start_date="-1y", end_date="+15y")
+    issue_date = fake.date_between(
+        start_date=resolve_relative(reference, "-15y"),
+        end_date=resolve_relative(reference, "-2y"),
+    )
+    valid_till = fake.date_between(
+        start_date=resolve_relative(reference, "-1y"),
+        end_date=resolve_relative(reference, "+15y"),
+    )
     return [
         _title(f"{_FICTIONAL_TRANSPORT_AUTHORITY} - {state}"),
         _title("DRIVING LICENCE RECORD"),
@@ -518,7 +580,10 @@ def _driving_licence_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         _field(
             "date_of_birth",
             "Date of Birth",
-            fake.date_between(start_date="-70y", end_date="-19y").strftime("%d/%m/%Y"),
+            fake.date_between(
+                start_date=resolve_relative(reference, "-70y"),
+                end_date=resolve_relative(reference, "-19y"),
+            ).strftime("%d/%m/%Y"),
         ),
         _field("blood_group", "Blood Group", rng.choice(("A+", "B+", "O+", "AB+", "A-", "O-"))),
         _field("address_line", "Address", fake.street_address().replace("\n", ", ")),
@@ -734,7 +799,7 @@ def generate_document(
     fake = Faker(data.locale)
     fake.seed_instance(seed)
     rng = random.Random(seed)
-    lines = apply_overrides(_LAYOUTS[doc_type](fake, rng), overrides or {})
+    lines = apply_overrides(_LAYOUTS[doc_type](fake, rng, data.reference_date), overrides or {})
     return GeneratedDocument(
         doc_id=doc_id,
         doc_type=doc_type,

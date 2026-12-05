@@ -506,6 +506,31 @@ Five degradations × three severity levels, plus the undegraded `none` condition
 Each is seeded from `(global seed, doc id, degradation, level)`, so a file is
 reproducible regardless of the order anything runs in.
 
+### Which dataset version a number belongs to
+
+**Every number in this README and in `results/` was computed against the corpus
+generated at `data.reference_date: 2026-11-10`.** That date is pinned in
+`configs/default.yaml` and is part of the dataset's identity: change it and you
+have a different corpus, so every CER, WER, field-accuracy and classifier
+figure below becomes a number about data you no longer have.
+
+This matters because it was once not true. Until Session 3c the generator
+resolved Faker's relative dates against `date.today()`, so the corpus — and
+every metric derived from it — drifted daily, and `data/clean` on disk spent
+three sessions inconsistent with the `data/degraded` images beside it. The pin
+is verified rather than asserted: regenerating at 2026-11-10 reproduces all 75
+sampled degraded images byte-for-byte by SHA-256 and all 1440 committed v1
+CER/WER rows to 1e-9. `tests/test_integrity.py` and
+`tests/test_generator_clock.py` hold both properties, and `doculens check-data`
+fails loudly if the corpus on disk stops matching `data/hashes.csv`.
+
+| result file | dataset | engine / model |
+|---|---|---|
+| `results/results_long.csv`, `summary_*.csv`, `ablation*.csv`, `REPORT.md`, `tables.md` | `reference_date` 2026-11-10 | Tesseract 5.5.4 |
+| `results/classifier_long.csv` | `reference_date` 2026-11-10 | scikit-learn baseline / timm ResNet-18 |
+| `results/ocr_long.csv`, `ocr_summary.csv`, `ocr_confidence.csv` | `reference_date` 2026-11-10 | Tesseract 5.5.4 + PaddleOCR 2.10.0 |
+| `results/*__stale_drifted_refs*` | mixed-date corpus, superseded | kept for provenance, **never quote these** |
+
 ---
 
 ## Method
