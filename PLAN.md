@@ -996,18 +996,22 @@ lexical matching is the junior partner.
 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384 dims,
 numpy exact store, fusion as tuned above.
 
-| retriever | recall@1 | recall@3 | recall@5 | recall@10 | precision@5 | **MRR** |
+| retriever | recall@1 | recall@3 | recall@5 | recall@10 | precision@5 | MRR |
 | --- | --- | --- | --- | --- | --- | --- |
-| bm25 | **0.5948** | 0.8190 | 0.8276 | 0.8966 | 0.1828 | 0.7340 |
+| bm25 | 0.5948 | 0.8190 | 0.8276 | 0.8966 | 0.1828 | 0.7340 |
 | dense | 0.5172 | 0.8190 | 0.8879 | 0.9310 | 0.1966 | 0.6893 |
-| hybrid | 0.5690 | **0.8707** | **0.9310** | **0.9655** | **0.2069** | **0.7464** |
+| hybrid | 0.5690 | 0.8707 | 0.9310 | 0.9655 | 0.2069 | 0.7464 |
 
-**Hybrid does not win everywhere, and saying so matters.** BM25 is the best
-retriever at recall@1 on test (0.5948 against hybrid's 0.5690): when the query
-happens to share vocabulary with its clause, exact lexical matching puts it
-first and fusion can only dilute that. Hybrid wins at every deeper cut-off and
-on MRR, which is the trade to make for an agent that reads the top five rather
-than the top one.
+**Nothing is bolded in that table, because Session 5b showed almost none of
+these differences is separable.** Paired bootstrap over the same 58 queries
+puts only two of fifteen pairwise differences outside zero, both of them
+hybrid over dense: recall@3 (+0.0517, CI [-0.1121, -0.0086]) and MRR (+0.0572,
+CI [-0.1064, -0.0102]). Hybrid's +0.1034 recall@5 lead over BM25 has an
+interval of [-0.2155, +0.0086] and BM25's +0.0259 recall@1 lead over hybrid
+has [-0.1207, +0.1724]; neither is established. The defensible summary is
+**hybrid is at least as good as either arm everywhere and measurably better
+than dense at recall@3 and MRR.** See Session 5b for the intervals and for why
+BM25's apparent recall@1 lead is an artefact of lexical overlap.
 
 By query kind, with n, because one of these groups has six members:
 
@@ -1129,6 +1133,170 @@ evidence as perfectly grounded.
   Suppressing a warning without checking the thing it warned about is how a
   real numerical fault gets missed.
 
+## Session 5b — Retrieval hardening
+
+Hardening only. No Groq calls, Session 6 not started. Three of the four
+findings below weaken a claim Session 5 made.
+
+- [x] Session 5 confirmed committed at `28264c0`, clean tree, 748 tests, ruff clean.
+- [x] Leakage measured: IDF-weighted overlap of each query with its gold clause
+      against every non-gold clause, and retrieval scored on low- and
+      high-overlap halves separately.
+- [x] Paired bootstrap confidence intervals over the 58 test queries; README
+      and PLAN wording corrected where it outran them.
+- [x] 30 out-of-corpus queries, 15 dev / 15 test, splits fixed before scoring.
+      Support gate chosen on dev, reported on test, exposed as `supported`.
+- [x] 27 new tests (775 total), offline, no network, no key.
+
+### Leakage: the queries do not favour their gold clause
+
+IDF-weighted lexical overlap, over all 116 queries. `gold_overlap` is the mean
+over a query's gold clauses; `best_other_overlap` is the highest over the 51
+or 50 clauses that are *not* gold.
+
+| | mean | median | min | max |
+| --- | --- | --- | --- | --- |
+| `gold_overlap` | 0.5097 | 0.4928 | 0.0000 | 1.0000 |
+| `best_other_overlap` | 0.5070 | 0.4752 | 0.2319 | 1.0000 |
+| `margin` | **+0.0026** | 0.0000 | -0.7253 | +0.7016 |
+
+**The gold clause has essentially no lexical advantage: a mean margin of
++0.0026, and for 62 of 116 queries some non-gold clause overlaps more than the
+gold one.** That is the reassuring half of this check.
+
+### But BM25's score depends almost entirely on that overlap
+
+Test split, split at the median gold overlap (0.5161), 29 queries each side:
+
+| retriever | recall@5 high | recall@5 low | **drop** | MRR high | MRR low | **drop** |
+| --- | --- | --- | --- | --- | --- | --- |
+| bm25 | 1.0000 | 0.6552 | **-0.3448** | 0.9425 | 0.5254 | **-0.4171** |
+| dense | 0.9310 | 0.8448 | -0.0862 | 0.6906 | 0.6879 | -0.0027 |
+| hybrid | 0.9655 | 0.8966 | -0.0689 | 0.7713 | 0.7216 | -0.0497 |
+
+**Yes, the low-overlap half is much worse — for BM25 specifically.** It is
+perfect at recall@5 on the high-overlap half and 0.6552 on the low-overlap
+half, and its MRR falls by 0.42. Dense barely moves (MRR -0.0027). Hybrid
+tracks dense.
+
+**This retracts a Session 5 claim.** Session 5 reported BM25 as the best
+retriever at recall@1 (0.5948 against hybrid's 0.5690) and explained it as
+exact lexical matching paying off. The split shows that lead lives entirely in
+the high-overlap half, where BM25 scores 0.8621 at recall@1 against 0.3276 on
+the low-overlap half. On the queries that share least vocabulary with their
+clause — the ones nearest to a real user's phrasing — hybrid leads BM25 at
+recall@1 by 0.5345 to 0.3276.
+
+### Significance: almost nothing is separable
+
+Paired bootstrap, 10,000 resamples of the 58 test queries, 95% intervals.
+Paired because all three retrievers answer the same queries; resampling
+queries rather than cells because the query is the independent unit.
+
+| metric | comparison | mean diff | 95% CI | separable |
+| --- | --- | --- | --- | --- |
+| recall@1 | bm25 - dense | +0.0776 | [-0.0776, +0.2328] | no |
+| recall@1 | bm25 - hybrid | +0.0259 | [-0.1207, +0.1724] | no |
+| recall@1 | dense - hybrid | -0.0517 | [-0.1379, +0.0345] | no |
+| recall@3 | bm25 - dense | 0.0000 | [-0.1207, +0.1207] | no |
+| recall@3 | bm25 - hybrid | -0.0517 | [-0.1724, +0.0690] | no |
+| recall@3 | dense - hybrid | -0.0517 | [-0.1121, -0.0086] | **yes** |
+| recall@5 | bm25 - dense | -0.0603 | [-0.1810, +0.0690] | no |
+| recall@5 | bm25 - hybrid | -0.1034 | [-0.2155, +0.0086] | no |
+| recall@5 | dense - hybrid | -0.0431 | [-0.1034, +0.0000] | no |
+| recall@10 | bm25 - dense | -0.0345 | [-0.1293, +0.0603] | no |
+| recall@10 | bm25 - hybrid | -0.0690 | [-0.1466, +0.0086] | no |
+| recall@10 | dense - hybrid | -0.0345 | [-0.0862, +0.0000] | no |
+| MRR | bm25 - dense | +0.0447 | [-0.0797, +0.1686] | no |
+| MRR | bm25 - hybrid | -0.0125 | [-0.1199, +0.0993] | no |
+| MRR | dense - hybrid | -0.0572 | [-0.1064, -0.0102] | **yes** |
+
+**Two of fifteen differences are separable, and both are the same one: hybrid
+beats dense, on recall@3 (+0.0517) and MRR (+0.0572). Nothing involving BM25
+is separable at any cut-off.**
+
+**This retracts two more Session 5 claims.** Session 5 said hybrid "wins at
+every deeper cut-off and on MRR" and that "BM25 is the best retriever at
+recall@1". With 58 queries neither survives: hybrid's recall@5 lead over BM25
+is +0.1034 with an interval of [-0.2155, +0.0086], and BM25's recall@1 lead
+over hybrid is +0.0259 with [-0.1207, +0.1724]. Both documents now say only
+what the intervals support. The defensible summary is: **hybrid is at least as
+good as either arm everywhere and measurably better than dense at recall@3 and
+MRR; its advantage over BM25 is not established on 58 queries.**
+
+### Unanswerable queries: the fused score cannot gate support
+
+30 out-of-corpus queries in `data/retrieval/unanswerable.csv`, 15 dev / 15
+test, splits assigned when the queries were written and before any score was
+computed. Two thirds are insurance-adjacent hard negatives — health room
+rent, maternity waiting, no-claim bonus, ombudsman escalation, portability,
+reinsurance retention — because a gate that only rejects weather forecasts is
+not worth having.
+
+Top-1 score distributions, all 146 queries:
+
+| retriever | answerable median | unanswerable median | answerable range | unanswerable range |
+| --- | --- | --- | --- | --- |
+| bm25 | 8.6193 | 4.9330 | 3.28 - 20.81 | 2.63 - 8.32 |
+| dense | 0.5276 | 0.3880 | 0.25 - 0.77 | 0.15 - 0.55 |
+| hybrid | **0.1780** | **0.1611** | 0.136 - 0.182 | 0.136 - 0.178 |
+
+**Said plainly: the scores do not separate, and the hybrid fused score
+separates least.** It spans 0.136 to 0.182 in total, because reciprocal rank
+fusion discards magnitude and keeps ranks — a query whose top hit is rank 1 in
+both arms scores the same whether that hit is relevant or the nearest of 52
+irrelevant clauses. Best achievable with a single score threshold on dev,
+minimising the two error rates together:
+
+| signal | best dev threshold | missed support | false support | sum |
+| --- | --- | --- | --- | --- |
+| bm25 top-1 | 6.5357 | 0.276 | 0.000 | 0.276 |
+| dense top-1 | 0.4495 | 0.345 | 0.067 | 0.411 |
+| hybrid top-1 | 0.1676 | 0.328 | 0.133 | **0.461** |
+
+So the alternative signal was tested on dev, as planned: **a dense cosine
+floor plus a minimum count of shared informative query terms.** Two
+normalisations were tried and one discarded — BM25 score per informative query
+term was *worse* (at zero false support it missed 58.6% of answerable
+queries), so it is not used.
+
+Chosen on dev for a **safety** objective — a missed support costs an
+unnecessary escalation, a false support lets a decision proceed on no
+evidence — so false support is minimised first:
+**`min_dense_similarity: 0.45` and `min_bm25_terms: 2`.**
+
+| split | missed support on answerable | false support on unanswerable |
+| --- | --- | --- |
+| dev (tuning) | 0.414 (24/58) | 0.000 (0/15) |
+| **test (reported once)** | **0.190 (11/58)** | **0.067 (1/15)** |
+
+The single false support on test is `what discount applies after a year with
+no claims made` — the no-claim bonus, which the corpus does not cover but
+which sits close to its claims vocabulary (cosine 0.499, 2 shared terms). A
+reasonable near-miss rather than a surprising one.
+
+**Honest reading of these two rates.** A 19% missed-support rate means nearly
+one answerable question in five would be escalated with "no supporting rule
+found" when a rule exists. That is the safe direction, but it is not a small
+cost, and the dev half was worse still at 41% — another reminder that 58- and
+15-query halves do not pin a rate to better than a few tens of percent. The
+gate is defensible as a safety floor and should not be described as accurate.
+
+On dev the gate's misses concentrated in the low-overlap half (0.483 against
+0.276), which would have made it biased against exactly the queries retrieval
+finds hardest. **On test that did not reproduce** (0.172 low against 0.207
+high). With 29 queries a side, neither pattern is established.
+
+### Found by a test: the cosine floor does not transfer between embedders
+
+0.45 was tuned against `paraphrase-multilingual-MiniLM-L12-v2`. Under the
+offline TF-IDF+SVD embedder, an unrelated weather question scores **0.461** —
+above the floor. So `rag.support.min_dense_similarity` is a property of the
+embedding space, and changing `rag.embedder` without re-tuning it silently
+weakens the gate. The shared-term check is what keeps the gate working under
+both embedders, and it is the reason the gate is a conjunction rather than a
+cosine threshold alone. Pinned by a test so it cannot become a surprise.
+
 ## Session 6 — MCP server
 
 - [ ] The six tools in `services.base.PLANNED_TOOLS` exposed, each a thin wrapper over already-tested code
@@ -1152,6 +1320,7 @@ evidence as perfectly grounded.
 - [ ] **The confidence gate reads Tesseract raw confidence and nothing else.** It is the only one of the four methods where confidence both moves and tracks error: 14.98 points of range across the 16 conditions at Spearman rho -0.86. The others cannot carry a gate -- `paddleocr_raw` spans 2.61 points and `paddleocr_pipeline_full` 3.16, which is flat, and `tesseract_pipeline_full` moves 5.98 points at rho -0.09, which is no relationship at all. So reading a confidence value off a pipeline or PaddleOCR transcript and thresholding it would be thresholding noise. The fallback trigger is therefore: raw mean confidence below the configured threshold, on the raw transcript only.
 - [ ] **The amount cross-check uses a relative tolerance of 1 per cent.** Chosen against the measured distribution rather than picked: of the amounts Tesseract reads, 93.4% (raw) and 93.8% (pipeline) land within 1% of the printed figure, while the failures that matter are factors of 100 to 1000 (median ratio 0.001 for `paddleocr_pipeline_full`). A 1% band therefore separates "the paise were lost" from "the magnitude is wrong" almost perfectly, and it is relative because the error is multiplicative. Disagreement beyond 1% between the raw and pipeline reads is an ESCALATE; the agent never picks a side.
 - [ ] **The groundedness check must verify an evidence span sits next to its field's label, not merely somewhere on the page.** Session 4b measured why substring containment is not enough: **1,317 wrong answers were another field's correct value** on the same document, and every one of them passed the containment check because the text genuinely was there. It is 46.7% of `paddleocr_raw`'s wrong answers and 20.0% of `paddleocr_pipeline_full`'s, and zero for both Tesseract methods. So a span must be *locally* grounded -- within the same line as its field's printed label, or within a configured character window of it -- before it counts as evidence. A value grounded only globally is not evidence that the field was read, it is evidence that the number appears on the page.
+- [ ] **The "no supporting rule found" ESCALATE rule uses the configured support gate**, `rag.support` — `min_dense_similarity: 0.45` and `min_bm25_terms: 2`, both chosen on the dev half of a 30-query out-of-corpus set. `SupportGated.decide(query)` returns the verdict and the reason, and every `RetrievedChunk` carries `supported`. The rule is: if the gate says unsupported, ESCALATE, and never decide from the passages anyway — retrieval always returns the nearest of 52 clauses, so "there is a top result" is not evidence that the corpus answers the question. Three things Session 7 must take on board, all measured in Session 5b: the gate's **false-support rate on test is 0.067** (1 of 15 out-of-corpus queries admitted, the no-claim-bonus one), its **missed-support rate is 0.190** (11 of 58 answerable queries wrongly escalated), and **the fused hybrid score cannot be used for this** — it spans 0.1364 to 0.1818 across answerable and unanswerable queries alike. The cosine floor is also **specific to the embedder it was tuned on**: under the offline TF-IDF embedder an unrelated weather question scores 0.461, above the 0.45 floor, so changing `rag.embedder` without re-tuning silently weakens the gate. The shared-term check is what keeps it working across both.
 - [ ] **The decisive claim amount is never sufficient to ACCEPT on a single OCR read.** A single read of a money field is the weakest link in the whole pipeline: a lost decimal point moves `INR 20,248.89` to `INR 20,248` without CER noticing, and a cross-contaminated read moves it to `INR 77.46`. Neither is detectable from the value alone, and neither raises the OCR confidence score (confidence is flat or uncorrelated on three of four methods). So an ACCEPT that turns on an amount requires corroboration -- a second OCR read that agrees, or the amount appearing consistently on a second document in the bundle, such as the repair estimate against the invoice. Without corroboration the decision ESCALATES, regardless of how confident any single component is.
 
 ## Session 8 — Evaluation

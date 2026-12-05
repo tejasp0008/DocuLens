@@ -300,6 +300,9 @@ class RagConfig:
         top_k: Default number of results returned.
         rerank: Whether to run the cross-encoder reranker. Off by default.
         rerank_model: Cross-encoder identifier, used only when ``rerank``.
+        support_gate: Whether to decide ``supported`` on each search.
+        min_dense_similarity: Cosine floor for the support gate.
+        min_bm25_terms: Shared informative terms the support gate requires.
     """
 
     embedder: str
@@ -317,6 +320,9 @@ class RagConfig:
     top_k: int
     rerank: bool
     rerank_model: str
+    support_gate: bool
+    min_dense_similarity: float
+    min_bm25_terms: int
 
 
 @dataclass(frozen=True)
@@ -947,6 +953,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
     rag_raw = _require_mapping(raw.get("rag") or {}, "rag")
     fusion_raw = _require_mapping(rag_raw.get("fusion") or {}, "rag.fusion")
     bm25_raw = _require_mapping(rag_raw.get("bm25") or {}, "rag.bm25")
+    support_raw = _require_mapping(rag_raw.get("support") or {}, "rag.support")
     rag = RagConfig(
         embedder=str(rag_raw.get("embedder", "tfidf")),
         model=str(
@@ -965,6 +972,9 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         top_k=int(rag_raw.get("top_k", 5)),
         rerank=bool(rag_raw.get("rerank", False)),
         rerank_model=str(rag_raw.get("rerank_model", "cross-encoder/ms-marco-MiniLM-L-6-v2")),
+        support_gate=bool(support_raw.get("enabled", True)),
+        min_dense_similarity=float(support_raw.get("min_dense_similarity", 0.45)),
+        min_bm25_terms=int(support_raw.get("min_bm25_terms", 2)),
     )
 
     return Config(
@@ -1068,6 +1078,15 @@ def _validate(config: Config) -> None:
         raise ConfigError(f"rag.fusion.candidates must be >= 1, got {config.rag.candidates}")
     if config.rag.top_k < 1:
         raise ConfigError(f"rag.top_k must be >= 1, got {config.rag.top_k}")
+    if not -1.0 <= config.rag.min_dense_similarity <= 1.0:
+        raise ConfigError(
+            "rag.support.min_dense_similarity must be a cosine in [-1, 1], got "
+            f"{config.rag.min_dense_similarity}"
+        )
+    if config.rag.min_bm25_terms < 0:
+        raise ConfigError(
+            f"rag.support.min_bm25_terms must be >= 0, got {config.rag.min_bm25_terms}"
+        )
     if not 0.0 <= config.rag.bm25_b <= 1.0:
         raise ConfigError(f"rag.bm25.b must be in [0, 1], got {config.rag.bm25_b}")
     if config.llm.provider not in ("mock", "openai_compatible", "anthropic"):

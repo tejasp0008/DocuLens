@@ -36,6 +36,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from doculens.rag.support import idf_weights, lexical_overlap
+
 logger = logging.getLogger(__name__)
 
 QUERY_COLUMNS = ("query_id", "query", "clause_ids", "n_relevant", "kind", "split")
@@ -248,3 +250,147 @@ def tune_fusion(
     best = {key: table.iloc[0][key] for key in keys}
     logger.info("tuned fusion on %d dev queries: best %s", len(queries), best)
     return best, table
+
+
+# --------------------------------------------------------------- leakage
+
+
+def leakage_table(queries: pd.DataFrame, chunks: Mapping[str, object]) -> pd.DataFrame:
+    """Measure each query's lexical overlap with its gold clause and the rest.
+
+    Args:
+        queries: The loaded query set.
+        chunks: ``clause_id -> chunk``, each with ``indexed_text()``.
+
+    Returns:
+        One row per query with ``gold_overlap`` (the mean over its gold
+        clauses), ``best_other_overlap`` (the highest over every non-gold
+        clause) and ``margin`` between them.
+    """
+    texts = {cid: chunk.indexed_text() for cid, chunk in chunks.items()}  # type: ignore[attr-defined]
+    idf = idf_weights(list(texts.values()))
+    rows = []
+    for query in queries.itertuples(index=False):
+        gold = list(query.relevant)
+        gold_scores = [
+            lexical_overlap(query.query, texts[cid], idf) for cid in gold if cid in texts
+        ]
+        other = [
+            lexical_overlap(query.query, text, idf)
+            for cid, text in texts.items()
+            if cid not in set(gold)
+        ]
+        best_gold = sum(gold_scores) / len(gold_scores) if gold_scores else 0.0
+        best_other = max(other) if other else 0.0
+        rows.append(
+            {
+                "query_id": query.query_id,
+                "split": query.split,
+                "kind": query.kind,
+                "gold_overlap": best_gold,
+                "best_other_overlap": best_other,
+                "margin": best_gold - best_other,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+# ------------------------------------------------------ paired significance
+
+
+def paired_bootstrap(
+    results: pd.DataFrame,
+    metric: str,
+    left: str,
+    right: str,
+    *,
+    iterations: int = 10_000,
+    seed: int = 42,
+    confidence: float = 0.95,
+) -> dict[str, float]:
+    """Bootstrap a confidence interval for one retriever's lead over another.
+
+    **Paired, and resampling queries rather than observations.** The three
+    retrievers answer the same queries, so their scores are correlated: an
+    unpaired interval would be far wider than the evidence warrants and would
+    call nothing separable. Resampling whole queries with replacement keeps
+    the pairing and is the right unit, because a query is the independent
+    thing here, not a (query, retriever) cell.
+
+    Args:
+        results: Long-format rows carrying ``query_id``, ``retriever`` and the
+            metric column.
+        metric: Column to compare, e.g. ``recall@5`` or ``rr``.
+        left: Retriever whose lead is measured.
+        right: Retriever compared against.
+        iterations: Bootstrap resamples.
+        seed: Resampling seed, so an interval is reproducible.
+        confidence: Interval width.
+
+    Returns:
+        ``{"mean", "low", "high", "n_queries", "p_positive"}``. The interval
+        excluding zero is what "separable" means here.
+
+    Raises:
+        RetrievalEvalError: If the two retrievers do not cover the same
+            queries, which would silently unpair the comparison.
+    """
+    import numpy as np
+
+    wide = results.pivot_table(index="query_id", columns="retriever", values=metric)
+    for name in (left, right):
+        if name not in wide.columns:
+            raise RetrievalEvalError(f"no rows for retriever {name!r}")
+    paired = wide[[left, right]].dropna()
+    if len(paired) != len(wide):
+        raise RetrievalEvalError(
+            f"{left} and {right} do not answer the same queries "
+            f"({len(paired)} paired of {len(wide)}); the comparison would be unpaired"
+        )
+    differences = (paired[left] - paired[right]).to_numpy(dtype=float)
+    rng = np.random.default_rng(seed)
+    n = len(differences)
+    draws = rng.integers(0, n, size=(iterations, n))
+    means = differences[draws].mean(axis=1)
+    tail = (1.0 - confidence) / 2.0
+    return {
+        "metric": metric,
+        "left": left,
+        "right": right,
+        "mean": float(differences.mean()),
+        "low": float(np.quantile(means, tail)),
+        "high": float(np.quantile(means, 1.0 - tail)),
+        "n_queries": int(n),
+        "p_positive": float((means > 0).mean()),
+    }
+
+
+def significance_table(
+    results: pd.DataFrame,
+    metrics: Sequence[str] = ("recall@5", "rr"),
+    *,
+    iterations: int = 10_000,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Bootstrap every pairwise difference and mark which are separable.
+
+    Args:
+        results: Long-format rows for the split being reported.
+        metrics: Metric columns to compare.
+        iterations: Bootstrap resamples.
+        seed: Resampling seed.
+
+    Returns:
+        One row per (metric, pair), with the interval and a ``separable``
+        flag that is true only when the interval excludes zero.
+    """
+    import itertools
+
+    names = sorted(results["retriever"].unique())
+    rows = []
+    for metric in metrics:
+        for left, right in itertools.combinations(names, 2):
+            row = paired_bootstrap(results, metric, left, right, iterations=iterations, seed=seed)
+            row["separable"] = bool(row["low"] > 0.0 or row["high"] < 0.0)
+            rows.append(row)
+    return pd.DataFrame(rows)

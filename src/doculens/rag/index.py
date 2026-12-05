@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from doculens.config import Config
+from doculens.rag.base import RetrievedChunk
 from doculens.rag.bm25 import BM25
 from doculens.rag.chunking import Chunk, chunk_clauses
 from doculens.rag.corpus import load_clauses
@@ -38,6 +39,7 @@ from doculens.rag.retrieval import (
     HybridRetriever,
 )
 from doculens.rag.stores import FaissStore, NumpyStore, VectorStore, VectorStoreError
+from doculens.rag.support import SupportDecision, SupportPolicy, idf_weights
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +110,71 @@ def corpus_fingerprint(chunks: list[Chunk]) -> str:
     return digest.hexdigest()[:16]
 
 
+class SupportGated:
+    """Wraps a retriever so every result carries a support verdict.
+
+    The gate is applied once per query, from the *dense* similarity and the
+    shared-term count, never from the wrapped retriever's own score. That is
+    deliberate: the fused hybrid score is nearly constant and cannot
+    distinguish a real match from the nearest of 52 clauses, which is
+    measured in PLAN.md.
+    """
+
+    def __init__(self, inner, index: RetrievalIndex, policy: SupportPolicy) -> None:
+        """Wrap ``inner``.
+
+        Args:
+            inner: The retriever to wrap.
+            index: The index, for the dense arm and the corpus IDF.
+            policy: The configured gate.
+        """
+        self.inner = inner
+        self.index = index
+        self.policy = policy
+        self.name = getattr(inner, "name", "unknown")
+
+    def decide(self, query: str) -> SupportDecision:
+        """Return the support decision for one query.
+
+        Args:
+            query: The query.
+
+        Returns:
+            The decision, usable on its own by an agent that only needs the
+            verdict and not the passages.
+        """
+        dense = DenseRetriever(self.index.embedder, self.index.store, self.index.chunks)
+        best = dense.search(query, 1)
+        similarity = best[0].score if best else 0.0
+        top_text = self.index.chunks[best[0].chunk_id].indexed_text() if best else ""
+        return self.policy.decide(query, top_text, similarity, self.index.idf)
+
+    def search(self, query: str, top_k: int) -> list[RetrievedChunk]:
+        """Retrieve, then stamp every hit with the query's support verdict.
+
+        Args:
+            query: The query.
+            top_k: How many to return.
+
+        Returns:
+            The wrapped retriever's results, carrying ``supported``.
+        """
+        hits = self.inner.search(query, top_k)
+        decision = self.decide(query)
+        if not decision.supported:
+            logger.info("no supporting clause for %r: %s", query, decision.reason)
+        return [
+            RetrievedChunk(
+                chunk_id=hit.chunk_id,
+                text=hit.text,
+                score=hit.score,
+                source=hit.source,
+                supported=decision.supported,
+            )
+            for hit in hits
+        ]
+
+
 @dataclass(frozen=True)
 class RetrievalIndex:
     """Everything needed to retrieve, loaded and consistent.
@@ -118,6 +185,7 @@ class RetrievalIndex:
         embedder: The embedder the vectors came from.
         store: The populated vector store.
         fingerprint: Corpus digest the index was built against.
+        idf: Corpus IDF weights, used by the support gate.
     """
 
     chunks: dict[str, Chunk]
@@ -125,6 +193,7 @@ class RetrievalIndex:
     embedder: Embedder
     store: VectorStore
     fingerprint: str
+    idf: dict[str, float]
 
     def retriever(self, config: Config, kind: str = "hybrid"):
         """Build a retriever over this index.
@@ -155,6 +224,23 @@ class RetrievalIndex:
         )
         reranker = CrossEncoderReranker(config.rag.rerank_model) if config.rag.rerank else None
         return HybridRetriever(lexical, dense, self.chunks, fusion, reranker)
+
+    def gated(self, config: Config, kind: str = "hybrid") -> SupportGated:
+        """Build a retriever whose results carry a support verdict.
+
+        Args:
+            config: Validated configuration.
+            kind: ``bm25``, ``dense`` or ``hybrid``.
+
+        Returns:
+            The wrapped retriever.
+        """
+        policy = SupportPolicy(
+            enabled=config.rag.support_gate,
+            min_dense_similarity=config.rag.min_dense_similarity,
+            min_bm25_terms=config.rag.min_bm25_terms,
+        )
+        return SupportGated(self.retriever(config, kind), self, policy)
 
 
 def index_dir(config: Config) -> Path:
@@ -210,6 +296,7 @@ def build_index(config: Config, embedder: str | None = None, store: str | None =
         embedder=model,
         store=vector_store,
         fingerprint=corpus_fingerprint(chunks),
+        idf=idf_weights(texts),
     )
 
 
@@ -305,4 +392,5 @@ def load_index(config: Config) -> RetrievalIndex:
         embedder=model,
         store=vector_store,
         fingerprint=fingerprint,
+        idf=idf_weights(texts),
     )

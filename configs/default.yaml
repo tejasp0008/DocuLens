@@ -182,6 +182,19 @@ rag:
     # eval set rather than improve retrieval.
     k1: 1.5
     b: 0.75
+  # Does retrieval actually support an answer, or did it just return the
+  # nearest of 52 clauses? Session 7's "no supporting rule found" ESCALATE
+  # uses this. The fused hybrid score cannot answer it -- it spans only
+  # 0.1364 to 0.1818 across answerable and out-of-corpus queries alike -- so
+  # the gate reads the underlying signals. Both thresholds were chosen on the
+  # dev half of a 30-query out-of-corpus set and are tuned for safety: a
+  # missed support costs an unnecessary escalation, a false support lets a
+  # decision proceed on no evidence. It misses about a third of answerable
+  # queries, and PLAN.md records that honestly.
+  support:
+    enabled: true
+    min_dense_similarity: 0.45
+    min_bm25_terms: 2
   # Off by default. A cross-encoder is one forward pass per candidate, and
   # this evaluation has not shown the fused ordering to be the weak link.
   rerank: false

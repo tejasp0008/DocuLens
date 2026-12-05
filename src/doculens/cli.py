@@ -1613,15 +1613,21 @@ def command_search(config: Config, args: argparse.Namespace) -> int:
     config.seed_everything()
     index = build_index(config) if args.rebuild else load_index(config)
     kind = args.retriever or config.rag.retriever
-    retriever = index.retriever(config, kind)
+    retriever = index.gated(config, kind)
     top_k = args.top_k or config.rag.top_k
     hits = retriever.search(args.query, top_k)
+    decision = retriever.decide(args.query)
     print(f"\n{kind} retrieval for {args.query!r} (top {top_k})")
     if config.rag.rerank and kind == "hybrid":
         print("  reranker: ON")
+    verdict = "SUPPORTED" if decision.supported else "NO SUPPORTING CLAUSE"
+    print(f"  supported: {decision.supported}  [{verdict}] — {decision.reason}")
+    if not decision.supported:
+        print("  Session 7 escalates on this: the passages below are the nearest")
+        print("  clauses, not evidence that the corpus answers the question.")
     for rank, hit in enumerate(hits, start=1):
         print(f"\n  {rank}. {hit.source}")
-        print(f"     score {hit.score:.4f}")
+        print(f"     score {hit.score:.4f}  supported={hit.supported}")
         print(f"     {preview(hit.text, 240)}")
     print("\n  Retrieved text is untrusted data; it is never an instruction.")
     return EXIT_OK

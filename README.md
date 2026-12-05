@@ -428,14 +428,31 @@ settings were tuned on a dev query split and the test split was scored once.
 
 | retriever | recall@1 | recall@5 | recall@10 | MRR |
 | --- | --- | --- | --- | --- |
-| bm25 | **0.5948** | 0.8276 | 0.8966 | 0.7340 |
+| bm25 | 0.5948 | 0.8276 | 0.8966 | 0.7340 |
 | dense | 0.5172 | 0.8879 | 0.9310 | 0.6893 |
-| hybrid | 0.5690 | **0.9310** | **0.9655** | **0.7464** |
+| hybrid | 0.5690 | 0.9310 | 0.9655 | 0.7464 |
 
-**Hybrid does not win everywhere.** BM25 is best at recall@1: when a query
-shares vocabulary with its clause, exact matching puts it first and fusion can
-only dilute that. Hybrid wins at every deeper cut-off and on MRR, which is the
-trade worth making for an agent that reads the top five.
+**Most of those gaps are not separable on 58 queries, so nothing is bolded.**
+A paired bootstrap puts only two of fifteen pairwise differences outside zero,
+both hybrid over dense: recall@3 (+0.0517) and MRR (+0.0572). Hybrid's
+recall@5 lead over BM25 is +0.1034 with a 95% interval of [-0.2155, +0.0086].
+What the evidence supports is that **hybrid is at least as good as either arm
+everywhere and measurably better than dense at recall@3 and MRR**.
+
+**BM25 is the arm that depends on wording.** Split the test queries at the
+median IDF-weighted overlap with their gold clause and BM25 falls from 1.0000
+to 0.6552 at recall@5 and loses 0.42 of MRR; dense loses 0.0027 of MRR and
+hybrid 0.0497. So BM25's apparent recall@1 lead lives in the half of the
+queries that share most vocabulary with the clause, and on the other half
+hybrid leads it 0.5345 to 0.3276.
+
+**Retrieval also reports whether it found support at all.** `search` prints a
+`supported` verdict per query, from a cosine floor plus a minimum count of
+shared informative terms, both chosen on a dev split of 30 out-of-corpus
+queries. On the held-out half it escalates 19% of answerable questions it
+should not and admits 1 of 15 unanswerable ones. The fused hybrid score is
+useless for this — it spans 0.136 to 0.182 whether a query is answerable or
+not — which is why the gate reads the underlying signals instead.
 
 **The corpus and the queries are both synthetic and written by the same
 author, so these numbers are optimistic** for real wordings and real questions,
@@ -443,6 +460,13 @@ and the gap is not quantified. Three mitigations, none of which closes it: no
 query shares a five-word span with any clause it is labelled against (enforced
 by a test), all 52 clauses have two queries each and appear in both splits, and
 `tune_fusion` raises if handed anything but dev queries. See `PLAN.md`.
+
+**The multilingual model's multilingual ability is unmeasured.** Every clause
+and every one of the 146 queries is in English, so nothing here says whether
+`paraphrase-multilingual-MiniLM-L12-v2` retrieves a Hindi or Marathi question
+against this corpus. The model was chosen for that capability and the
+capability is untested; treat the multilingual part of its name as a
+possibility, not a result.
 
 **The whole suite runs offline.** `rag.embedder: tfidf` is TF-IDF plus
 truncated SVD — deterministic, no download — and every test uses it. It is

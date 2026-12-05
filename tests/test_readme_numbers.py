@@ -363,18 +363,45 @@ def test_the_readme_states_the_synthetic_caveat_on_retrieval(readme):
     assert "gap is not quantified" in flat
 
 
-def test_the_readme_admits_bm25_wins_at_rank_one(readme):
-    """Claiming hybrid wins everywhere would overstate the result."""
+def test_the_readme_does_not_claim_more_than_the_intervals_support(readme):
+    """This test previously demanded the opposite, and was wrong to.
+
+    It used to require the README to state that BM25 wins at recall@1, which
+    the per-retriever means do show. A paired bootstrap then put that lead at
+    +0.0259 with a 95% interval of [-0.1207, +0.1724], so the claim was not
+    established and both the README and this test were overstating it. The
+    test now enforces the discipline instead of the conclusion.
+    """
     flat = " ".join(readme.split())
-    assert "Hybrid does not win everywhere" in flat
+    assert "not separable" in flat, "the README must say which gaps are not separable"
+    assert "at least as good as either arm everywhere" in flat
     if not RETRIEVAL_LONG.is_file():
         pytest.skip("retrieval results absent")
-    from doculens.eval.retrieval_eval import summarise
+    from doculens.eval.retrieval_eval import significance_table
 
-    table = summarise(pd.read_csv(RETRIEVAL_LONG)).set_index("retriever")
-    assert float(table.loc["bm25", "recall@1"]) > float(table.loc["hybrid", "recall@1"]), (
-        "the README says BM25 leads at recall@1; the results no longer agree"
+    table = significance_table(pd.read_csv(RETRIEVAL_LONG), metrics=("recall@5", "rr"))
+    separable = table[table["separable"]]
+    # Only hybrid-over-dense should be separable. If anything else becomes
+    # separable, the README's summary needs rewriting rather than this test
+    # relaxing.
+    assert set(zip(separable["left"], separable["right"], strict=True)) <= {("dense", "hybrid")}, (
+        "a new separable difference appeared; the README summary is now understated"
     )
+
+
+def test_the_readme_reports_the_support_gate_rates(readme):
+    """A safety gate quoted without its error rates invites over-trust."""
+    flat = " ".join(readme.split())
+    assert "supported" in flat
+    assert "19% of answerable questions" in flat
+    assert "1 of 15 unanswerable" in flat
+
+
+def test_the_readme_states_the_multilingual_ability_is_unmeasured(readme):
+    """The model was chosen for a capability this project never tested."""
+    flat = " ".join(readme.split())
+    assert "multilingual ability is unmeasured" in flat
+    assert "every one of the 146 queries is in English" in flat
 
 
 def test_the_quoted_corpus_shape_matches_the_clause_corpus(readme):
