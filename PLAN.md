@@ -145,6 +145,16 @@ then reports the numbers it produced.
       Spearman check of whether confidence tracks CER. It does not, and that is
       stated plainly, because the Session 7 escalation rule depends on it.
 - [x] 43 new tests (485 total), offline, no network, no API key.
+- [x] **Transcripts stored and `--rescore` added**, after the reference-text
+      correction cost 247 completed calls that could not be re-scored. Raw text
+      and mean confidence go to a JSONL keyed by
+      `(doc_id, degradation, level, method, engine)`; the metrics CSV schema is
+      unchanged. `--rescore` recomputes CER, WER and field accuracy against the
+      current references with no engine constructed, rewrites the checkpoint,
+      and reports how many cells moved. Rescore and resume compose, which is
+      the property that makes an hour of OCR survive a ground-truth fix.
+      Timings are carried over, never recomputed: a rescore does no OCR, so
+      reporting a runtime for it would be a fabricated number.
 
 ## Session 3b — Classifier (done)
 

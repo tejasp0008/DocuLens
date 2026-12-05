@@ -145,6 +145,19 @@ deadline: it is a `SIGALRM`, so it aborts a subprocess engine like Tesseract
 promptly but can only interrupt an in-process engine like PaddleOCR when it
 next returns to the interpreter. Do not rely on it to bound a single call.
 
+**Store the transcript, always.** The harness writes every call's raw text and
+mean confidence to `outputs/ocr_eval/<label>.transcripts.jsonl`, and
+`eval-ocr --rescore` recomputes CER, WER and field accuracy from it against the
+references currently on disk without constructing an engine. This is not a
+convenience. A metric can be wrong for a reason that has nothing to do with the
+recogniser — when the generator's wall-clock defect was fixed, every CER in
+flight had been computed against a reference text describing a different
+document. v1's runner stored its transcripts and so could be re-scored and
+cleared; `eval-ocr` did not, and 247 completed calls were lost. A new engine
+gets this for free, but `read_detailed` must return the text it actually
+produced rather than a reconstruction, or the stored transcript is not evidence
+of anything.
+
 ---
 
 ## 2a. The widened OCR interface

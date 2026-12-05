@@ -30,6 +30,7 @@ from doculens.eval.ablation import run_ablation
 from doculens.eval.failures import generate_failure_assets
 from doculens.eval.ocr_compare import (
     CheckpointStore,
+    TranscriptStore,
     build_ocr_methods,
     checkpoint_path,
     compare_with_v1,
@@ -38,8 +39,10 @@ from doculens.eval.ocr_compare import (
     filter_conditions,
     ok_rows,
     parse_conditions,
+    rescore_from_transcripts,
     select_documents,
     summarise_confidence,
+    transcript_path,
     v1_disagreements,
 )
 from doculens.eval.ocr_compare import summarise as summarise_ocr
@@ -212,6 +215,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-resume",
         action="store_true",
         help="ignore any existing checkpoint and re-run every call from scratch",
+    )
+    ocr_cmp.add_argument(
+        "--rescore",
+        action="store_true",
+        help=(
+            "recompute CER, WER and field accuracy from stored transcripts against the "
+            "current references, calling no OCR engine, then rewrite the checkpoint"
+        ),
     )
 
     train_cls = subparsers.add_parser(
@@ -758,21 +769,31 @@ def command_eval_ocr(config: Config, args: argparse.Namespace) -> int:
         return _print_ocr_projection(config, scope, methods, int(args.probe), n_calls)
 
     store = CheckpointStore(checkpoint_path(config, label or "ocr_compare"))
-    if args.no_resume and store.path.is_file():
-        store.path.unlink()
-        print(f"  --no-resume: discarded the checkpoint at {store.path}")
+    texts = TranscriptStore(transcript_path(config, label or "ocr_compare"))
+    if args.no_resume and not args.rescore:
+        for path in (store.path, texts.path):
+            if path.is_file():
+                path.unlink()
+                print(f"  --no-resume: discarded {path}")
     print(f"  checkpoint:  {store.path}")
+    print(f"  transcripts: {texts.path}")
 
-    with store:
-        results = evaluate_methods(
-            config,
-            scope,
-            methods,
-            doc_ids,
-            show_progress=not args.no_progress,
-            checkpoint=store,
-            timeout_s=args.timeout,
-        )
+    if args.rescore:
+        results = _rescore_ocr(config, scope, store, texts)
+        if results is None:
+            return EXIT_USAGE
+    else:
+        with store, texts:
+            results = evaluate_methods(
+                config,
+                scope,
+                methods,
+                doc_ids,
+                show_progress=not args.no_progress,
+                checkpoint=store,
+                timeout_s=args.timeout,
+                transcripts=texts,
+            )
     results.to_csv(long_path, index=False)
 
     overall = summarise_ocr(results)
@@ -785,6 +806,56 @@ def command_eval_ocr(config: Config, args: argparse.Namespace) -> int:
     print(f"  summary:             {summary_path}")
     print(f"  confidence by condition: {confidence_path}")
     return EXIT_OK
+
+
+def _rescore_ocr(
+    config: Config,
+    scope: pd.DataFrame,
+    store: CheckpointStore,
+    texts: TranscriptStore,
+) -> pd.DataFrame | None:
+    """Recompute the metrics of already-made calls from their stored transcripts.
+
+    Args:
+        config: Validated configuration.
+        scope: The manifest rows in scope.
+        store: The metrics checkpoint, rewritten in place on success.
+        texts: The stored transcripts.
+
+    Returns:
+        The rescored results, or ``None`` if there is nothing to rescore.
+    """
+    stored = texts.load()
+    if stored.empty:
+        print(f"\n  nothing to rescore: no transcripts at {texts.path}")
+        print("  a run started before transcripts were stored has to be re-run, not rescored")
+        return None
+
+    previous = store.load()
+    print(f"\n  rescoring {len(stored)} stored transcripts against the current references")
+    print("  no OCR engine is constructed or called")
+    results = rescore_from_transcripts(config, scope, stored, previous)
+
+    if not previous.empty:
+        comparison = results.merge(
+            previous[["doc_id", "degradation", "level", "method", "cer"]],
+            on=["doc_id", "degradation", "level", "method"],
+            how="inner",
+            suffixes=("", "_before"),
+        ).dropna(subset=["cer", "cer_before"])
+        if not comparison.empty:
+            delta = (comparison["cer"] - comparison["cer_before"]).abs()
+            moved = int((delta > 1e-9).sum())
+            print(
+                f"  {moved} of {len(comparison)} rescored cells moved; "
+                f"worst |CER delta| = {delta.max():.6f}"
+            )
+    missing = {c for c in ("runtime_ms", "ocr_ms") if results[c].isna().any()}
+    if missing:
+        print(f"  timings unavailable for some rows and left NaN: {sorted(missing)}")
+    store.replace_all(results)
+    print(f"  checkpoint rewritten with the corrected metrics: {store.path}")
+    return results
 
 
 def _print_ocr_projection(

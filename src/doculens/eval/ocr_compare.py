@@ -412,6 +412,23 @@ class CheckpointStore:
         self._writer.writerow({column: row.get(column) for column in RESULT_COLUMNS})
         self._handle.flush()
 
+    def replace_all(self, frame: pd.DataFrame) -> None:
+        """Rewrite the checkpoint from scratch with ``frame``.
+
+        Used by rescoring, which corrects the metrics of calls that were
+        already made. Written to a temporary file and renamed, so an
+        interrupted rewrite cannot leave a half-written checkpoint where a
+        complete one used to be.
+
+        Args:
+            frame: The rows to write, carrying the declared columns.
+        """
+        self.close()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(self.path.suffix + ".tmp")
+        frame.reindex(columns=list(RESULT_COLUMNS)).to_csv(temporary, index=False)
+        temporary.replace(self.path)
+
     def close(self) -> None:
         """Close the checkpoint file if it was opened."""
         if self._handle is not None:
@@ -428,6 +445,131 @@ class CheckpointStore:
         self.close()
 
 
+TRANSCRIPT_KEY_COLUMNS = ("doc_id", "degradation", "level", "method", "engine")
+"""Identity of one stored transcript.
+
+``engine`` rather than ``engine_version``: a transcript is what the recogniser
+read off a page, and it stays worth rescoring after a version bump even though
+its *metrics* would then need re-running. The resume key is stricter on
+purpose; see :data:`KEY_COLUMNS`.
+"""
+
+TRANSCRIPT_FIELDS = (
+    "doc_id",
+    "degradation",
+    "level",
+    "method",
+    "engine",
+    "engine_version",
+    "preprocessing",
+    "status",
+    "mean_confidence",
+    "granularity",
+    "n_words",
+    "text",
+)
+"""Fields of one JSONL transcript record. ``text`` is last, so a truncated
+line is obvious on inspection rather than silently short."""
+
+
+class TranscriptStore:
+    """An append-only JSONL of what each engine actually read.
+
+    v1's runner has always saved its transcripts to ``results/predictions.csv``,
+    and that is the only reason the generator's wall-clock defect could be
+    diagnosed at all: v1's stored text could be re-scored against a regenerated
+    reference to prove the engine had not moved. `eval-ocr` shipped without an
+    equivalent, and the cost landed immediately -- 247 completed PaddleOCR and
+    Tesseract calls had to be thrown away because their CER was computed
+    against a reference that turned out to be wrong and their text had not been
+    kept.
+
+    So the transcript is stored beside the metrics, and
+    :func:`rescore_from_transcripts` can recompute CER, WER and field accuracy
+    against corrected references without calling an engine at all. JSONL rather
+    than CSV because a transcript contains newlines, commas and quotes, and one
+    record per line keeps an interrupted write to a single lost row.
+    """
+
+    def __init__(self, path: Path) -> None:
+        """Note where the transcripts live, without opening the file yet.
+
+        Args:
+            path: Where the JSONL lives.
+        """
+        self.path = path
+        self._handle = None
+
+    def append(self, record: Mapping[str, object]) -> None:
+        """Record one call's transcript immediately and flush it.
+
+        Args:
+            record: The transcript record, carrying :data:`TRANSCRIPT_FIELDS`.
+        """
+        if self._handle is None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._handle = self.path.open("a", encoding="utf-8")
+        payload = {field: record.get(field) for field in TRANSCRIPT_FIELDS}
+        self._handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        self._handle.flush()
+
+    def load(self) -> pd.DataFrame:
+        """Read the stored transcripts, newest record per key winning.
+
+        A malformed line is skipped with a warning rather than failing the
+        load. The file is append-only and flushed per record, so the only line
+        that can be malformed is a final truncated one, and losing it is
+        strictly better than losing the thousand before it.
+
+        Returns:
+            One row per transcript key, empty with the declared fields when
+            there are none.
+        """
+        empty = pd.DataFrame(columns=list(TRANSCRIPT_FIELDS))
+        if not self.path.is_file():
+            return empty
+        records: list[dict[str, object]] = []
+        skipped = 0
+        with self.path.open(encoding="utf-8") as handle:
+            for number, line in enumerate(handle, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    skipped += 1
+                    logger.warning("skipping malformed transcript on line %d", number)
+        if skipped:
+            logger.warning("%d malformed transcript line(s) skipped in %s", skipped, self.path)
+        if not records:
+            return empty
+        frame = pd.DataFrame(records).reindex(columns=list(TRANSCRIPT_FIELDS))
+        frame["doc_id"] = frame["doc_id"].astype(str)
+        frame["degradation"] = frame["degradation"].astype(str)
+        frame["level"] = frame["level"].astype(int)
+        frame["method"] = frame["method"].astype(str)
+        frame["engine"] = frame["engine"].astype(str)
+        frame["text"] = frame["text"].fillna("")
+        return frame.drop_duplicates(subset=list(TRANSCRIPT_KEY_COLUMNS), keep="last").reset_index(
+            drop=True
+        )
+
+    def close(self) -> None:
+        """Close the transcript file if it was opened."""
+        if self._handle is not None:
+            self._handle.close()
+        self._handle = None
+
+    def __enter__(self) -> TranscriptStore:
+        """Return self, for use as a context manager."""
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        """Close the transcripts on the way out."""
+        self.close()
+
+
 def checkpoint_path(config: Config, label: str = "ocr_compare") -> Path:
     """Return the default checkpoint location for a comparison run.
 
@@ -441,6 +583,19 @@ def checkpoint_path(config: Config, label: str = "ocr_compare") -> Path:
     return config.paths.outputs_dir / "ocr_eval" / f"{label}.csv"
 
 
+def transcript_path(config: Config, label: str = "ocr_compare") -> Path:
+    """Return the default transcript location for a comparison run.
+
+    Args:
+        config: Validated configuration.
+        label: Name of the run.
+
+    Returns:
+        A path under ``outputs/``, which is gitignored.
+    """
+    return config.paths.outputs_dir / "ocr_eval" / f"{label}.transcripts.jsonl"
+
+
 def evaluate_methods(
     config: Config,
     manifest: pd.DataFrame,
@@ -450,6 +605,7 @@ def evaluate_methods(
     checkpoint: CheckpointStore | None = None,
     timeout_s: float | None = None,
     on_row: Callable[[Mapping[str, object]], None] | None = None,
+    transcripts: TranscriptStore | None = None,
 ) -> pd.DataFrame:
     """Run every method over every selected image, resuming where possible.
 
@@ -470,6 +626,10 @@ def evaluate_methods(
             :func:`call_timeout` for what the limit does and does not promise.
         on_row: Called with each freshly computed row, for a caller that wants
             to stream them somewhere else.
+        transcripts: Where each call's raw text is stored, so the metrics can
+            be recomputed later without re-reading a page. ``None`` keeps no
+            transcript, which is how the 247 calls lost to the reference-text
+            correction were lost.
 
     Returns:
         The results, one row per (document, condition, method), including rows
@@ -552,7 +712,7 @@ def evaluate_methods(
                 )
                 if bar is not None:
                     bar.set_postfix_str(f"{method.name} {row.doc_id}", refresh=False)
-                result = _evaluate_one(
+                result, transcript = _evaluate_one(
                     row=row,
                     method=method,
                     version=versions[method.name],
@@ -564,6 +724,12 @@ def evaluate_methods(
                     timeout_s=timeout_s,
                 )
                 rows.append(result)
+                # The transcript goes down first. If the process dies between
+                # the two writes, a transcript without metrics can be rescored,
+                # whereas metrics without a transcript are what had to be
+                # thrown away last time.
+                if transcripts is not None:
+                    transcripts.append(transcript)
                 if checkpoint is not None:
                     checkpoint.append(result)
                 if on_row is not None:
@@ -598,7 +764,7 @@ def _evaluate_one(
     pipelines: Mapping[str, object],
     config: Config,
     timeout_s: float | None,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], dict[str, object]]:
     """Preprocess, read and score one image with one method.
 
     A timeout or an engine failure produces a row with a status and no
@@ -617,7 +783,9 @@ def _evaluate_one(
         timeout_s: Per-call budget in seconds, or ``None``.
 
     Returns:
-        One result row.
+        ``(result_row, transcript_record)``. A failed call still yields a
+        transcript record, carrying its status and an empty text, so the
+        failure is visible in both files rather than only in one.
     """
     base: dict[str, object] = {
         "doc_id": str(row.doc_id),
@@ -648,25 +816,64 @@ def _evaluate_one(
             time.perf_counter() - started,
             exc,
         )
-        return base | _no_metrics(started, after_preprocess, STATUS_TIMEOUT)
+        return (
+            base | _no_metrics(started, after_preprocess, STATUS_TIMEOUT),
+            _transcript_record(base, None, STATUS_TIMEOUT),
+        )
     except OCRError as exc:
         logger.warning("ocr failed: method=%s image=%s (%s)", method.name, row.image, exc)
-        return base | _no_metrics(started, after_preprocess, STATUS_ERROR)
+        return (
+            base | _no_metrics(started, after_preprocess, STATUS_ERROR),
+            _transcript_record(base, None, STATUS_ERROR),
+        )
 
     after_ocr = time.perf_counter()
     cer, wer = score(reference, result.text, config.eval.normalisation)
     found, total = field_accuracy(fields, result.text, config.eval.normalisation)
-    return base | {
-        "cer": cer,
-        "wer": wer,
-        "field_accuracy": (found / total) if total else float("nan"),
-        "n_fields": total,
-        "n_fields_found": found,
-        "mean_confidence": result.mean_confidence,
-        "runtime_ms": (after_ocr - started) * 1000.0,
-        "preprocess_ms": (after_preprocess - started) * 1000.0,
-        "ocr_ms": (after_ocr - after_preprocess) * 1000.0,
-        "status": STATUS_OK,
+    return (
+        base
+        | {
+            "cer": cer,
+            "wer": wer,
+            "field_accuracy": (found / total) if total else float("nan"),
+            "n_fields": total,
+            "n_fields_found": found,
+            "mean_confidence": result.mean_confidence,
+            "runtime_ms": (after_ocr - started) * 1000.0,
+            "preprocess_ms": (after_preprocess - started) * 1000.0,
+            "ocr_ms": (after_ocr - after_preprocess) * 1000.0,
+            "status": STATUS_OK,
+        },
+        _transcript_record(base, result, STATUS_OK),
+    )
+
+
+def _transcript_record(
+    base: Mapping[str, object], result: object | None, status: str
+) -> dict[str, object]:
+    """Build the JSONL record for one call.
+
+    Args:
+        base: The identifying columns shared with the result row.
+        result: The ``OCRResult``, or ``None`` when the call produced none.
+        status: The call's outcome.
+
+    Returns:
+        The transcript record.
+    """
+    return {
+        "doc_id": base["doc_id"],
+        "degradation": base["degradation"],
+        "level": base["level"],
+        "method": base["method"],
+        "engine": base["engine"],
+        "engine_version": base["engine_version"],
+        "preprocessing": base["preprocessing"],
+        "status": status,
+        "mean_confidence": getattr(result, "mean_confidence", None),
+        "granularity": getattr(result, "granularity", None),
+        "n_words": len(getattr(result, "words", ()) or ()),
+        "text": getattr(result, "text", "") or "",
     }
 
 
@@ -715,6 +922,129 @@ def _load_fields(path: Path) -> dict[str, str]:
         return {}
     payload = json.loads(path.read_text(encoding="utf-8"))
     return {str(k): str(v) for k, v in (payload.get("fields") or {}).items()}
+
+
+def rescore_from_transcripts(
+    config: Config,
+    manifest: pd.DataFrame,
+    stored: pd.DataFrame,
+    previous: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Recompute CER, WER and field accuracy from stored transcripts.
+
+    **No OCR engine is constructed or called.** This exists because a metric
+    can be wrong for a reason that has nothing to do with the recogniser: when
+    the generator's wall-clock defect was fixed, every CER in flight was
+    computed against a reference text that described a different document. The
+    transcripts were still correct. Rescoring is how an hour of OCR survives a
+    correction to the ground truth.
+
+    Timing columns are copied from ``previous`` where a row for the same call
+    exists, and left ``NaN`` where it does not. They are never recomputed: a
+    rescore does no OCR, so it has no runtime to report, and inventing one
+    would put a fabricated number in a results file.
+
+    Args:
+        config: Validated configuration.
+        manifest: Degraded-corpus manifest, supplying ``doc_type``, ``split``
+            and the reference-text path for each condition.
+        stored: Transcripts from :meth:`TranscriptStore.load`.
+        previous: The metrics checkpoint from the original run, for timings.
+
+    Returns:
+        Results in the declared schema, one row per stored transcript that the
+        manifest still knows about.
+
+    Raises:
+        ValueError: If no stored transcript matches a manifest row, which means
+            the transcripts and the corpus are for different things.
+    """
+    if stored.empty:
+        return pd.DataFrame(columns=list(RESULT_COLUMNS))
+
+    conditions = {
+        (str(row.doc_id), str(row.degradation), int(row.level)): row
+        for row in manifest.itertuples(index=False)
+    }
+    timings: dict[tuple, Mapping[str, object]] = {}
+    if previous is not None and not previous.empty:
+        timings = {row_key(r._asdict()): r._asdict() for r in previous.itertuples(index=False)}
+
+    references: dict[str, str] = {}
+    all_fields: dict[str, dict[str, str]] = {}
+    rows: list[dict[str, object]] = []
+    orphans = 0
+    for record in stored.itertuples(index=False):
+        condition = conditions.get((str(record.doc_id), str(record.degradation), int(record.level)))
+        if condition is None:
+            orphans += 1
+            continue
+        if record.doc_id not in references:
+            references[record.doc_id] = (config.paths.root / condition.txt).read_text(
+                encoding="utf-8"
+            )
+            all_fields[record.doc_id] = _load_fields(
+                config.paths.clean_dir / f"{record.doc_id}.json"
+            )
+        base: dict[str, object] = {
+            "doc_id": str(record.doc_id),
+            "doc_type": str(condition.doc_type),
+            "split": str(condition.split),
+            "degradation": str(record.degradation),
+            "level": int(record.level),
+            "method": str(record.method),
+            "engine": str(record.engine),
+            "engine_version": str(record.engine_version),
+            "preprocessing": str(record.preprocessing),
+        }
+        timing = timings.get(row_key(base), {})
+        carried = {
+            column: timing.get(column, float("nan"))
+            for column in ("runtime_ms", "preprocess_ms", "ocr_ms")
+        }
+        if str(record.status) != STATUS_OK:
+            rows.append(
+                base
+                | {
+                    "cer": float("nan"),
+                    "wer": float("nan"),
+                    "field_accuracy": float("nan"),
+                    "n_fields": 0,
+                    "n_fields_found": 0,
+                    "mean_confidence": None,
+                    "status": str(record.status),
+                }
+                | carried
+            )
+            continue
+        text = str(record.text or "")
+        cer, wer = score(references[record.doc_id], text, config.eval.normalisation)
+        found, total = field_accuracy(all_fields[record.doc_id], text, config.eval.normalisation)
+        rows.append(
+            base
+            | {
+                "cer": cer,
+                "wer": wer,
+                "field_accuracy": (found / total) if total else float("nan"),
+                "n_fields": total,
+                "n_fields_found": found,
+                "mean_confidence": record.mean_confidence,
+                "status": STATUS_OK,
+            }
+            | carried
+        )
+
+    if orphans:
+        logger.warning(
+            "%d stored transcript(s) have no matching manifest row and were skipped", orphans
+        )
+    if not rows:
+        raise ValueError(
+            f"none of the {len(stored)} stored transcripts matches a manifest row; "
+            "the transcripts and the corpus are for different datasets"
+        )
+    frame = pd.DataFrame(rows, columns=list(RESULT_COLUMNS))
+    return frame.sort_values(["doc_id", "degradation", "level", "method"], ignore_index=True)
 
 
 def ok_rows(results: pd.DataFrame) -> pd.DataFrame:

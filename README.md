@@ -270,6 +270,30 @@ that times out or fails is written as a row with a `status` and no metrics —
 never silently dropped, which would shrink the sample and move every mean in
 the table without saying so.
 
+**Transcripts are stored, and metrics can be recomputed without re-reading a
+page.** Every call appends its raw text and mean confidence to
+`outputs/ocr_eval/<label>.transcripts.jsonl`, keyed by
+`(doc_id, degradation, level, method, engine)`. JSONL because a transcript
+contains newlines, commas and quotes:
+
+```bash
+doculens eval-ocr --rescore     # recompute CER/WER/field accuracy, call no engine
+```
+
+`--rescore` reads the stored transcripts, re-scores them against the references
+currently on disk, rewrites the checkpoint with the corrected metrics, and
+reports how many cells moved. Timings are carried over from the original run
+and left `NaN` where there are none — a rescore does no OCR, so it has no
+runtime of its own to report. Rescore and resume compose: correct the ground
+truth, rescore what finished, and the next run only does what is left.
+
+This is not hypothetical. When the generator's wall-clock defect was fixed, 247
+completed OCR calls had to be thrown away because their CER had been computed
+against a reference describing a different document and the text the engines
+read had not been kept. v1's runner had always stored its transcripts to
+`results/predictions.csv`, which is the only reason that defect could be
+diagnosed at all.
+
 Alongside CER and WER, the comparison reports **field accuracy**: of the
 ground-truth field values printed on the page, how many survive into the
 transcript. It is not extraction accuracy — there is no extractor yet — but it
