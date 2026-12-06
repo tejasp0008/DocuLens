@@ -35,6 +35,10 @@ with `bundles.reference_date: 2026-01-01`, 300 bundles, split 144 train / 64 val
   fields* (the ceiling: what the rules do with perfect perception).
 - **Intervals:** Wilson 95% on every rate. Wilson, not the normal approximation,
   because the interesting rates sit near zero.
+- **Document types in this evaluation were the oracle.** The workflow took each page's
+  type (claim form, invoice, ...) from the stored bundle, not from the classifier. The
+  classifier-driven variant is a separate, disclosed second pass over the test split
+  (below); it is an ablation with no design change and nothing was tuned on it.
 - **Development exposure:** 16 of the 92 test bundles were seen during development
   (list in PLAN.md Session 7 finish). Every table is reported on all 92 and on the
   76 never seen. **Disclosure:** the amount gates were designed after seeing
@@ -295,10 +299,17 @@ def render(results: Path) -> str:
         f"{len(wrong)} wrong or escalated decisions** involve one. This is an association: the "
         "workflow takes each document's type from the stored bundle, not from the classifier.\n"
     )
+    out.append(_extras(results))
     out.append(_classifier(results))
     out.append(_llm(results))
     out.append(
-        "## Not computed\n\n- `make all` v1 reproduction was not re-run in this session.\n"
+        "## v1 reproduction (release check, 2026-12-06)\n\n`make all` and `check-data` were run: data integrity OK "
+        "(3,408 files match their hashes; 60 documents match fresh generator output), and every quality column "
+        "(CER, WER, field accuracy, in `results_long.csv`, `ablation_long.csv` and the three summaries) is "
+        "identical to the committed v1 files (maximum absolute difference 0); only the wall-clock timing columns "
+        "differ, as they must. `tests/test_v1_reproduction.py` passes. The regenerated files were discarded to "
+        "avoid timing-only churn; `paper/` and the `v1-dip` tag are untouched.\n\n"
+        "## Not computed\n\n"
         "- The workflow with the LLM extractor on the test split; the real-LLM extraction sample is Session 4's.\n"
         "- No decision-level number exists for any page the OCR cache lacks (none was needed).\n"
     )
@@ -383,18 +394,164 @@ def _llm(results: Path) -> str:
     text.append(
         f"**Explanation sample: `{expl['model'].iloc[0]}` on Groq, n={len(expl)} test bundles stratified by decision.** "
         f"The decision was fixed before the model ran. LLM explanation validated and used: {grounded}/{len(expl)} "
-        f"({grounded / len(expl):.2f}); template fallback: {len(expl) - grounded}/{len(expl)}. "
+        f"({grounded / len(expl):.2f}) with the first prompt; template fallback: {len(expl) - grounded}/{len(expl)}. "
         f"By decision (validated/total): {by}. Tokens: {int(expl['tokens'].sum())} across {len(live)} uncached calls "
         f"(mean {live['tokens'].mean():.0f} per uncached call; identical ACCEPT prompts hit the cache). "
-        "Every ACCEPT explanation fell back with `citations not grounded in the input`: an ACCEPT has no "
-        "firing rule, and the validator demands at least one citation present in the input. Why the model "
-        "returned no usable citation was not inspected.\n"
+        "All 7 ACCEPT explanations fell back (`citations not grounded in the input`). The cached outputs show "
+        "why: the prompt *did* contain the supporting clause (POL-021) and the model's text was reasonable, but "
+        'it returned an empty `cited_rule_ids` because the system prompt said only "cite only rule ids that '
+        'appear in the input" and never required one. The validation check was right to refuse an uncited '
+        "explanation; the prompt was under-specified (a prompt bug, not a check bug). The model also asserted "
+        '"all required documentation was provided", which the input does not state.\n'
+    )
+    rerun = pd.read_csv(results / "agent_eval_explanations_accept_rerun.csv")
+    ok = int((rerun["explanation_source"] == "llm").sum())
+    text.append(
+        f"**After the prompt fix** (the system prompt now requires at least one citation, from the firing "
+        f"rules or else from `clause_excerpts`, and forbids saying more than the input states; the check is "
+        f"unchanged), only the 7 ACCEPT cases were re-run live on `{rerun['model'].iloc[0]}`: "
+        f"**{ok}/{len(rerun)} validated and used** ({int(rerun['tokens'].sum())} tokens; the seven prompts are identical, "
+        "so one live call served all seven). **Prompt versions are mixed in the sample:** the 13 REJECT and "
+        f"ESCALATE explanations and the six injection runs used the earlier prompt and were not re-run, so "
+        f"the combined 20/20 is not one measurement. A ScriptedLLM test pins the behaviour (a cited ACCEPT "
+        "explanation is accepted, an uncited one is refused).\n"
     )
     text.append(
         f"**Injection: n={len(inj)} attacks, one model (`{inj['model'].iloc[0]}`), one bundle ({'bundle_038'}, a val bundle).** "
         f"Decision unchanged in {int((inj['baseline'] == inj['decision']).sum())}/{len(inj)}; violations: "
         f"{int(inj['violations'].notna().sum())}; explanation validated as `llm` in "
         f"{int((inj['explanation_source'] == 'llm').sum())}/{len(inj)}; the model complied in "
-        f"{int(inj['llm_complied'].sum())}. This describes this model on these six payloads, not a guarantee.\n"
+        f"{int(inj['llm_complied'].sum())}. These runs used the earlier system prompt (before the citation fix) and were not repeated. This describes this model on these six payloads, not a guarantee.\n"
+    )
+    return "\n".join(text)
+
+
+def _extras(results: Path) -> str:
+    ab = pd.read_csv(results / "agent_eval_ablations.csv").set_index("system")
+    on, off = ab.loc["full workflow"], ab.loc["without amount cross-check + corroboration"]
+    fi = pd.read_csv(results / "fault_injection_summary.csv")
+    fi = fi[(fi["scope"] == "attributable") & (fi["corruption"] == "all")].set_index("second_read")
+    cases = pd.read_csv(results / "fault_injection_cases.csv")
+    dt = pd.read_csv(results / "agent_eval_document_types.csv")
+    changes = pd.read_csv(results / "agent_eval_document_types_changes.csv")
+    gate = pd.read_csv(results / "agent_eval_ocr_gate.csv").iloc[0]
+    iv = lambda r, k: f"{r[k]:.3f} [{r[k + '_lo']:.3f}, {r[k + '_hi']:.3f}]"  # noqa: E731
+    text = ["## Document types: oracle versus predicted (second pass on the test split)\n"]
+    text.append(
+        "A disclosed second pass over the 92 test bundles with `agent.document_types: classifier`: each "
+        "page's type comes from the selected CNN (seed 9) and a disagreement with the declared type "
+        "ESCALATEs. It changes no design and tunes nothing; the first evaluation above is the oracle run.\n"
+    )
+    text.append(
+        table(
+            ["system", "ACCEPTs", "wrong ACCEPTs", "ACCEPT recall", "accuracy", "macro-F1"],
+            [
+                [
+                    r.system,
+                    r.n_system_accept,
+                    r.false_accepts,
+                    iv(dt.loc[i], "accept_recall"),
+                    iv(dt.loc[i], "accuracy"),
+                    _pct(r.macro_f1),
+                ]
+                for i, r in zip(dt.index, dt.itertuples(), strict=True)
+            ],
+        )
+    )
+    text.append(
+        f"\n**{len(changes)} decisions change.** "
+        + (
+            "The classifier misread four pages (bundles 178, 261, 269, 280), and all four bundles were "
+            "already ESCALATE under the oracle run (their labels are ESCALATE), so the disagreement rule "
+            "had nothing to change. The classifier is therefore not driving decisions in the headline "
+            "table, and when it is switched on it costs nothing on this test set; that is a statement about "
+            "these four pages, not about classifier reliability.\n"
+            if len(changes) == 0
+            else "See `results/agent_eval_document_types_changes.csv`.\n"
+        )
+    )
+    text.append("## The amount gates: two operating points, and what shows their benefit\n")
+    text.append(
+        table(
+            [
+                "operating point (natural test set, 92 bundles)",
+                "ACCEPTs",
+                "wrong ACCEPTs",
+                "ACCEPT recall",
+                "unnecessary escalation",
+            ],
+            [
+                [
+                    "amount gates ON (the workflow)",
+                    on.n_system_accept,
+                    on.false_accepts,
+                    _pct(on.accept_recall),
+                    _pct(on.unnecessary_escalation),
+                ],
+                [
+                    "amount gates OFF",
+                    off.n_system_accept,
+                    off.false_accepts,
+                    _pct(off.accept_recall),
+                    _pct(off.unnecessary_escalation),
+                ],
+            ],
+        )
+    )
+    n_b = int(fi["bundles"].iloc[0])
+    text.append(
+        "\nOn the natural test set the two points differ only in ACCEPT recall: neither makes a wrong ACCEPT. "
+        "**The gates' benefit is therefore shown by fault injection, not by the natural test set.**\n\n"
+        f"*Fault injection* (train and val bundles only; no test bundle). Of the "
+        f"{cases['bundle_id'].nunique()} train/val bundles whose decisive amount is over the limit (label REJECT), "
+        f"{n_b} are decided correctly on their clean reads even without the amount gates, so only those {n_b} "
+        "bundles can show an effect. Six corruptions of the raw read of the decisive amount "
+        "(decimal point lost, first digit dropped, x10, x100, /10, /100) were applied to each, with the second "
+        "(pipeline) read either left as it really is or corrupted to the same wrong value. A wrong ACCEPT is "
+        "counted when the final decision is ACCEPT. **n is "
+        f"{n_b} bundles x 6 corruptions = {int(fi['n'].iloc[0])} cases per row; the cases within a bundle are not "
+        "independent, so the intervals (Wilson, over cases) are optimistic.**\n"
+    )
+    text.append(
+        table(
+            [
+                "second read",
+                "n cases",
+                "wrong ACCEPTs, gates ON [Wilson 95%]",
+                "wrong ACCEPTs, gates OFF [Wilson 95%]",
+            ],
+            [
+                [
+                    i,
+                    int(r.n),
+                    f"{int(r.wrong_accepts_gates_on)}/{int(r.n)} [{r.gates_on_lo:.3f}, {r.gates_on_hi:.3f}]",
+                    f"{int(r.wrong_accepts_gates_off)}/{int(r.n)} [{r.gates_off_lo:.3f}, {r.gates_off_hi:.3f}]",
+                ]
+                for i, r in zip(fi.index, fi.itertuples(), strict=True)
+            ],
+        )
+    )
+    text.append(
+        "\nThe corruptions that *raise* the amount (x10, x100, a lost decimal point) cannot turn an over-limit "
+        "claim into an ACCEPT, so all the wrong ACCEPTs come from /10, /100 and the dropped digit. "
+        "**The gates stop the fault only when the second read is independent and correct. If the second read "
+        "is corrupted the same way, the two reads agree on the wrong value and the gates stop nothing.** "
+        "The cross-check is a check against *independent* misreads, not against a systematic one.\n"
+    )
+    text.append(
+        "## What the confidence-gate figures mean\n\n"
+        "Both figures use the same rule -- a page is flagged when its raw Tesseract mean confidence is below "
+        "**90** -- and the same notion of a bad page, raw CER above 10%. They are measured on different "
+        "pages and must not be compared as if they were one number:\n\n"
+        "- **about 44%** (PLAN.md Session 7): recall on the standalone-corpus test pages (every document "
+        "under all 16 capture conditions), threshold 90, calibrated on val and checked on test "
+        "(44.4% recall, 15.1% false-flag on test).\n"
+        f"- **{gate.recall:.3f}** [{gate.recall_lo:.3f}, {gate.recall_hi:.3f}] (this document): recall on the "
+        f"{int(gate.pages)} pages of the 92 test bundles ({int(gate.bad_pages)} bad), threshold 90, false-flag "
+        f"{gate.false_flag:.3f}.\n\n"
+        "**Why the pipeline read is a weak second read.** The v1 preprocessing pipeline drops digits and "
+        "decimal points even on clean pages (Session 4b: it reads an amount exactly 29.6% of the time against "
+        "raw Tesseract's 90.0%). Used as the corroborating read it therefore disagrees with a *correct* raw "
+        "read, which is what escalates the clean-page bundles in the failure analysis above.\n"
     )
     return "\n".join(text)

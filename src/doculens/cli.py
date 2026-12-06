@@ -202,7 +202,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     expl.add_argument("--live", action="store_true", help="really call the LLM")
     expl.add_argument("--n", type=int, default=20)
+    expl.add_argument(
+        "--only-decision",
+        default=None,
+        help="re-run only the sample's bundles with this decision; writes a separate file",
+    )
     expl.add_argument("--model", default="openai/gpt-oss-20b")
+    expl.add_argument(
+        "--token-cap", type=int, default=60000, help="daily-budget ceiling for the run"
+    )
+    subparsers.add_parser(
+        "eval-document-types",
+        help="ablation: oracle versus classifier-predicted document types, test split",
+    )
+    fault = subparsers.add_parser(
+        "eval-fault-injection", help="corrupt decisive amounts on train/val bundles; gates on/off"
+    )
+    fault.add_argument("--limit", type=int, default=None, help="bundles, for smoke tests")
     sweep = subparsers.add_parser(
         "sweep-amount-tolerance", help="choose the amount tolerance on val transcripts (no OCR)"
     )
@@ -2170,19 +2186,94 @@ def command_eval_explanations(config: Config, args: argparse.Namespace) -> int:
     )
     decisions = pd.read_csv(config.paths.results_dir / "agent_eval_decisions.csv")
     chosen = stratified_sample(decisions, args.n)
+    suffix = ""
+    if args.only_decision:
+        keep = set(decisions[decisions["decision"] == args.only_decision]["bundle_id"])
+        chosen = [b for b in chosen if b in keep]
+        suffix = f"_{args.only_decision.lower()}_rerun"
 
     def show(measured, projected, planned):
         print(f"  measured {measured} tokens on 2 calls; projected {projected} for {planned}")
 
-    frame = explanation_sample(config, chosen, on_projection=show)
-    frame.to_csv(config.paths.results_dir / "agent_eval_explanations.csv", index=False)
+    frame = explanation_sample(config, chosen, token_cap=args.token_cap, on_projection=show)
+    frame.to_csv(config.paths.results_dir / f"agent_eval_explanations{suffix}.csv", index=False)
     print(frame.groupby(["decision", "explanation_source"]).size().to_string())
     mean_tokens, model = frame["tokens"].mean(), frame["model"].iloc[0]
     print(f"  n={len(frame)}  tokens/call mean {mean_tokens:.0f}  model {model}")
     return EXIT_OK
 
 
+def command_eval_document_types(config: Config, args: argparse.Namespace) -> int:
+    """Run the oracle-versus-predicted document-type ablation on the test split.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments (unused).
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.agent_eval import compare_document_types
+
+    del args
+    table, changes = compare_document_types(config)
+    out = config.paths.results_dir
+    table.to_csv(out / "agent_eval_document_types.csv", index=False)
+    changes.to_csv(out / "agent_eval_document_types_changes.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_columns", 30)
+    cols = [
+        "system",
+        "n_system_accept",
+        "false_accepts",
+        "accept_recall",
+        "accept_recall_lo",
+        "accept_recall_hi",
+        "accuracy",
+        "accuracy_lo",
+        "accuracy_hi",
+        "macro_f1",
+    ]
+    print(table[cols].round(3).to_string(index=False))
+    print(f"\n{len(changes)} decisions change:")
+    print(changes.to_string(index=False))
+    return EXIT_OK
+
+
+def command_eval_fault_injection(config: Config, args: argparse.Namespace) -> int:
+    """Run the amount-gate fault injection on train and val bundles.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.fault_injection import run, summarise
+
+    manifest = pd.read_csv(config.paths.manifest_bundles)
+    chosen = manifest[
+        (manifest["scenario"] == "amount_above_limit") & (manifest["split"] != "test")
+    ]["bundle_id"].tolist()
+    if args.limit:
+        chosen = chosen[: args.limit]
+    frame = run(config, chosen)
+    out = config.paths.results_dir
+    frame.to_csv(out / "fault_injection_cases.csv", index=False)
+    usable = frame[frame["clean_decision"] == "REJECT"]
+    print(
+        f"bundles: {len(chosen)}; clean workflow REJECTs (usable): {usable['bundle_id'].nunique()}"
+    )
+    table = summarise(usable)
+    table.to_csv(out / "fault_injection_summary.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_columns", 30)
+    print(table.round(3).to_string(index=False))
+    return EXIT_OK
+
+
 _COMMANDS = {
+    "eval-document-types": command_eval_document_types,
+    "eval-fault-injection": command_eval_fault_injection,
     "eval-explanations": command_eval_explanations,
     "eval-failures": command_eval_failures,
     "eval-agent": command_eval_agent,

@@ -430,3 +430,51 @@ def evaluate_all(
         "per_class": pd.concat(classes.values(), ignore_index=True),
         "coverage": pd.DataFrame(coverage),
     }
+
+
+def compare_document_types(config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Second pass on the test split: oracle versus classifier-predicted types.
+
+    This is an ablation with no design change: it runs the *same* workflow with
+    ``agent.document_types: classifier`` (the added rule: ESCALATE when the
+    predicted type disagrees with the declared one) and compares it with the
+    oracle run stored by :func:`evaluate_all`. Nothing is tuned on it.
+
+    Args:
+        config: Validated configuration.
+
+    Returns:
+        ``(headline, changes)``: the two systems in one table, and one row per
+        bundle whose decision differs with the reason.
+    """
+    import dataclasses
+
+    oracle = pd.read_csv(config.paths.results_dir / "agent_eval_decisions.csv")
+    cfg = dataclasses.replace(
+        config, agent=dataclasses.replace(config.agent, document_types="classifier")
+    )
+    predicted = run_agent(cfg, "test")
+    rows = [
+        _row(
+            "oracle document types (stored bundle)",
+            "all_92",
+            oracle["expected"],
+            oracle["decision"],
+        ),
+        _row(
+            "predicted document types (CNN seed 9) + disagreement rule",
+            "all_92",
+            predicted["expected"],
+            predicted["decision"],
+        ),
+    ]
+    merged = oracle[["bundle_id", "expected", "decision"]].merge(
+        predicted[["bundle_id", "decision", "gates"]],
+        on="bundle_id",
+        suffixes=("_oracle", "_predicted"),
+    )
+    changed = merged[merged["decision_oracle"] != merged["decision_predicted"]].copy()
+    changed["why"] = changed["gates"].map(
+        lambda g: ";".join(n for n in failed_names(g) if n.startswith("document_type"))
+    )
+    return pd.DataFrame(rows), changed.drop(columns="gates")

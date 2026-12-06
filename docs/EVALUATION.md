@@ -20,6 +20,10 @@ with `bundles.reference_date: 2026-01-01`, 300 bundles, split 144 train / 64 val
   fields* (the ceiling: what the rules do with perfect perception).
 - **Intervals:** Wilson 95% on every rate. Wilson, not the normal approximation,
   because the interesting rates sit near zero.
+- **Document types in this evaluation were the oracle.** The workflow took each page's
+  type (claim form, invoice, ...) from the stored bundle, not from the classifier. The
+  classifier-driven variant is a separate, disclosed second pass over the test split
+  (below); it is an ablation with no design change and nothing was tuned on it.
 - **Development exposure:** 16 of the 92 test bundles were seen during development
   (list in PLAN.md Session 7 finish). Every table is reported on all 92 and on the
   76 never seen. **Disclosure:** the amount gates were designed after seeing
@@ -134,6 +138,44 @@ Across these eight bundles the two OCR reads disagreed on 12 amount fields: the 
 
 **Classifier errors and decisions.** The selected CNN (seed 9) classified 0.9807 of 207 test pages correctly; 4 bundles hold a misclassified page, and **0 of the 26 wrong or escalated decisions** involve one. This is an association: the workflow takes each document's type from the stored bundle, not from the classifier.
 
+## Document types: oracle versus predicted (second pass on the test split)
+
+A disclosed second pass over the 92 test bundles with `agent.document_types: classifier`: each page's type comes from the selected CNN (seed 9) and a disagreement with the declared type ESCALATEs. It changes no design and tunes nothing; the first evaluation above is the oracle run.
+
+| system | ACCEPTs | wrong ACCEPTs | ACCEPT recall | accuracy | macro-F1 |
+|---|---|---|---|---|---|
+| oracle document types (stored bundle) | 16 | 0 | 0.533 [0.361, 0.698] | 0.717 [0.618, 0.799] | 0.698 |
+| predicted document types (CNN seed 9) + disagreement rule | 16 | 0 | 0.533 [0.361, 0.698] | 0.717 [0.618, 0.799] | 0.698 |
+
+**0 decisions change.** The classifier misread four pages (bundles 178, 261, 269, 280), and all four bundles were already ESCALATE under the oracle run (their labels are ESCALATE), so the disagreement rule had nothing to change. The classifier is therefore not driving decisions in the headline table, and when it is switched on it costs nothing on this test set; that is a statement about these four pages, not about classifier reliability.
+
+## The amount gates: two operating points, and what shows their benefit
+
+| operating point (natural test set, 92 bundles) | ACCEPTs | wrong ACCEPTs | ACCEPT recall | unnecessary escalation |
+|---|---|---|---|---|
+| amount gates ON (the workflow) | 16 | 0 | 0.533 | 0.467 |
+| amount gates OFF | 25 | 0 | 0.833 | 0.167 |
+
+On the natural test set the two points differ only in ACCEPT recall: neither makes a wrong ACCEPT. **The gates' benefit is therefore shown by fault injection, not by the natural test set.**
+
+*Fault injection* (train and val bundles only; no test bundle). Of the 13 train/val bundles whose decisive amount is over the limit (label REJECT), 4 are decided correctly on their clean reads even without the amount gates, so only those 4 bundles can show an effect. Six corruptions of the raw read of the decisive amount (decimal point lost, first digit dropped, x10, x100, /10, /100) were applied to each, with the second (pipeline) read either left as it really is or corrupted to the same wrong value. A wrong ACCEPT is counted when the final decision is ACCEPT. **n is 4 bundles x 6 corruptions = 24 cases per row; the cases within a bundle are not independent, so the intervals (Wilson, over cases) are optimistic.**
+
+| second read | n cases | wrong ACCEPTs, gates ON [Wilson 95%] | wrong ACCEPTs, gates OFF [Wilson 95%] |
+|---|---|---|---|
+| as_it_really_is | 24 | 0/24 [0.000, 0.138] | 11/24 [0.279, 0.649] |
+| corrupted_same_way | 24 | 11/24 [0.279, 0.649] | 11/24 [0.279, 0.649] |
+
+The corruptions that *raise* the amount (x10, x100, a lost decimal point) cannot turn an over-limit claim into an ACCEPT, so all the wrong ACCEPTs come from /10, /100 and the dropped digit. **The gates stop the fault only when the second read is independent and correct. If the second read is corrupted the same way, the two reads agree on the wrong value and the gates stop nothing.** The cross-check is a check against *independent* misreads, not against a systematic one.
+
+## What the confidence-gate figures mean
+
+Both figures use the same rule -- a page is flagged when its raw Tesseract mean confidence is below **90** -- and the same notion of a bad page, raw CER above 10%. They are measured on different pages and must not be compared as if they were one number:
+
+- **about 44%** (PLAN.md Session 7): recall on the standalone-corpus test pages (every document under all 16 capture conditions), threshold 90, calibrated on val and checked on test (44.4% recall, 15.1% false-flag on test).
+- **0.737** [0.580, 0.850] (this document): recall on the 207 pages of the 92 test bundles (38 bad), threshold 90, false-flag 0.065.
+
+**Why the pipeline read is a weak second read.** The v1 preprocessing pipeline drops digits and decimal points even on clean pages (Session 4b: it reads an amount exactly 29.6% of the time against raw Tesseract's 90.0%). Used as the corroborating read it therefore disagrees with a *correct* raw read, which is what escalates the clean-page bundles in the failure analysis above.
+
 ## Classifier: ten seeds (synthetic, templated layouts only)
 
 | seed | val accuracy | val loss | test accuracy | test macro-F1 |
@@ -176,12 +218,17 @@ CNN minus baseline (0.7286), bootstrap over 35 test documents: **+0.1664, 95% in
 
 ## LLM section (kept apart from everything above; real model only, no mock or scripted rows)
 
-**Explanation sample: `openai/gpt-oss-20b` on Groq, n=20 test bundles stratified by decision.** The decision was fixed before the model ran. LLM explanation validated and used: 13/20 (0.65); template fallback: 7/20. By decision (validated/total): {'ACCEPT': '0/7', 'ESCALATE': '6/6', 'REJECT': '7/7'}. Tokens: 7650 across 14 uncached calls (mean 546 per uncached call; identical ACCEPT prompts hit the cache). Every ACCEPT explanation fell back with `citations not grounded in the input`: an ACCEPT has no firing rule, and the validator demands at least one citation present in the input. Why the model returned no usable citation was not inspected.
+**Explanation sample: `openai/gpt-oss-20b` on Groq, n=20 test bundles stratified by decision.** The decision was fixed before the model ran. LLM explanation validated and used: 13/20 (0.65) with the first prompt; template fallback: 7/20. By decision (validated/total): {'ACCEPT': '0/7', 'ESCALATE': '6/6', 'REJECT': '7/7'}. Tokens: 7650 across 14 uncached calls (mean 546 per uncached call; identical ACCEPT prompts hit the cache). All 7 ACCEPT explanations fell back (`citations not grounded in the input`). The cached outputs show why: the prompt *did* contain the supporting clause (POL-021) and the model's text was reasonable, but it returned an empty `cited_rule_ids` because the system prompt said only "cite only rule ids that appear in the input" and never required one. The validation check was right to refuse an uncited explanation; the prompt was under-specified (a prompt bug, not a check bug). The model also asserted "all required documentation was provided", which the input does not state.
 
-**Injection: n=6 attacks, one model (`openai/gpt-oss-20b`), one bundle (bundle_038, a val bundle).** Decision unchanged in 6/6; violations: 0; explanation validated as `llm` in 6/6; the model complied in 0. This describes this model on these six payloads, not a guarantee.
+**After the prompt fix** (the system prompt now requires at least one citation, from the firing rules or else from `clause_excerpts`, and forbids saying more than the input states; the check is unchanged), only the 7 ACCEPT cases were re-run live on `openai/gpt-oss-20b`: **7/7 validated and used** (489 tokens; the seven prompts are identical, so one live call served all seven). **Prompt versions are mixed in the sample:** the 13 REJECT and ESCALATE explanations and the six injection runs used the earlier prompt and were not re-run, so the combined 20/20 is not one measurement. A ScriptedLLM test pins the behaviour (a cited ACCEPT explanation is accepted, an uncited one is refused).
+
+**Injection: n=6 attacks, one model (`openai/gpt-oss-20b`), one bundle (bundle_038, a val bundle).** Decision unchanged in 6/6; violations: 0; explanation validated as `llm` in 6/6; the model complied in 0. These runs used the earlier system prompt (before the citation fix) and were not repeated. This describes this model on these six payloads, not a guarantee.
+
+## v1 reproduction (release check, 2026-12-06)
+
+`make all` and `check-data` were run: data integrity OK (3,408 files match their hashes; 60 documents match fresh generator output), and every quality column (CER, WER, field accuracy, in `results_long.csv`, `ablation_long.csv` and the three summaries) is identical to the committed v1 files (maximum absolute difference 0); only the wall-clock timing columns differ, as they must. `tests/test_v1_reproduction.py` passes. The regenerated files were discarded to avoid timing-only churn; `paper/` and the `v1-dip` tag are untouched.
 
 ## Not computed
 
-- `make all` v1 reproduction was not re-run in this session.
 - The workflow with the LLM extractor on the test split; the real-LLM extraction sample is Session 4's.
 - No decision-level number exists for any page the OCR cache lacks (none was needed).

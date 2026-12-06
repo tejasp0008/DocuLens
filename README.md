@@ -68,15 +68,33 @@ failure analysis: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 | decision accuracy / macro-F1 | same | 92 | 0.717 [0.618, 0.799] / 0.698 |
 | same, never-seen bundles only | same | 76 | false-ACCEPT 0 of 14 ACCEPTs; ACCEPT recall 0.519 [0.340, 0.693]; accuracy 0.697 [0.587, 0.789] |
 | floor and ceiling | always-ESCALATE; rule engine on ground-truth fields | 92 | accuracy 0.424 / 1.000 (ACCEPT recall 0.000 / 1.000) |
+| document types: oracle vs predicted | same workflow, types from the stored bundle (**oracle, the rows above**) vs from CNN seed 9 + a disagreement ESCALATE rule (`agent.document_types: classifier`, second pass on the test split, no design change) | 92 | ACCEPT recall 0.533 vs 0.533; accuracy 0.717 vs 0.717; 0 decisions change (the four misclassified pages sit in bundles that were already ESCALATE) |
+| amount gates, two operating points | same workflow, gates ON vs OFF | 92 | ACCEPT recall 0.533 (ON) vs 0.833 (OFF); wrong ACCEPTs 0 in both |
+| amount-gate fault injection | decisive amount of over-limit train/val bundles corrupted (6 faults), second read as it really is | 24 cases from 4 bundles (train/val only) | wrong ACCEPTs gates ON 0/24 [0.000, 0.138]; gates OFF 11/24 [0.279, 0.649] |
+| same, second read corrupted the same way | as above | 24 cases, 4 bundles | gates ON 11/24 [0.279, 0.649]; gates OFF 11/24 [0.279, 0.649] -- the gates stop nothing |
 | layout classifier | CNN `cnn_resnet18` (timm 1.0.31), **mean of 10 seeds**; baseline `baseline_layout` 0.729 | 35 documents x 16 conditions | accuracy 0.8950 (sd 0.0375, min 0.8429, max 0.9464); macro-F1 0.8959; minus baseline +0.1664, 95% bootstrap [0.1114, 0.2166] (synthetic templates only) |
-| LLM explanation sample | `openai/gpt-oss-20b` (Groq), reasoning low | n=20 | validated and used 13/20; template fallback 7/20; 546 tokens per uncached call |
+| LLM explanation sample | `openai/gpt-oss-20b` (Groq), reasoning low | n=20 | validated and used 13/20; template fallback 7/20; 546 tokens per uncached call; after a prompt fix the 7 ACCEPT cases re-run: 7/7 validated (prompt versions mixed) |
 | prompt injection | `openai/gpt-oss-20b`, one bundle | n=6 | decision unchanged 6/6; violations 0 |
 
+**Document types in these results were the oracle**: each page's type came from the
+stored bundle, not from the classifier. The classifier-driven pass is the row above.
+
 Read these honestly: the safe direction holds (no wrong ACCEPT in 16 ACCEPTs, but the
-interval's upper bound is 0.194), and the price is that **0.467
-of truly-ACCEPT bundles are escalated** -- 14 of 30 by the amount gates alone, which on this
-test set stopped no wrong ACCEPT that another gate did not also stop. The confidence gate flags
-0.737 [0.580, 0.850] of pages with raw CER above 10%. Ground-truth-field
+interval's upper bound is 0.194), and the price is that **0.467 of truly-ACCEPT bundles are
+escalated** -- and the amount gates account for 9 of those 14 (ACCEPT recall 0.833 without them). **On the natural test set the amount gates
+stopped no wrong ACCEPT; their benefit is shown by fault injection, not by the test set**, and
+only when the second read is independent and correct: if both reads are corrupted the same way
+the gates stop nothing. The injection rests on 4 bundles, so its intervals are
+wide and optimistic.
+
+Two different confidence-gate figures exist and use different pages. Rule: a page is flagged
+when raw Tesseract confidence is below 90; a bad page has raw CER above 10%. **About 44%** is
+recall on the standalone-corpus test pages (Session 7, on every document under all 16 capture
+conditions); **0.737** [0.580, 0.850] is recall on the
+207 pages of the 92 test bundles. They are not one number measured twice.
+
+The v1 DIP pipeline **drops digits and decimal points even on clean pages**, so it is a poor second
+read: it disagrees with a correct raw read, which is what escalates clean bundles. Ground-truth-field
 decisions are the ceiling; the gap to it is the cost of OCR and extraction.
 
 ### Claude Code: `.mcp.json`
@@ -106,8 +124,9 @@ client starts the server in the repository root, otherwise use absolute ones.
   aggregate statistics that included test bundles. Both are disclosed in the evaluation doc.
 - The amount cross-check is the main cost: its disagreements on clean pages come from the
   *pipeline* read dropping digits, not from the raw read. Not fixed in this session.
-- The classifier is not on the decision path; the workflow takes document types from the
-  stored bundle. The CNN varies a lot between seeds; seed 9 is chosen on validation only.
+- The headline decisions take document types from the stored bundle (oracle); the classifier
+  drives them only with `agent.document_types: classifier` (off by default; one disclosed pass).
+  The CNN varies a lot between seeds; seed 9 is chosen on validation only.
 - Embedder `paraphrase-multilingual-MiniLM-L12-v2` claims multilingual ability that is unmeasured
   (all queries are English). No MCP client application has been tested.
 

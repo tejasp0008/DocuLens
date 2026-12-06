@@ -338,6 +338,19 @@ class IntakeAgent:
             primary, label = (raw, "raw") if confident else (piped, "pipeline_full")
             ocr_note[doc.doc_id] = f"{label} (raw confidence {raw['mean_confidence']:.1f})"
             kind = doc.kind.value if hasattr(doc.kind, "value") else str(doc.kind)
+            if self.config.agent.document_types == "classifier":
+                declared = kind
+                guess = self._call(
+                    trace, "classify", "classify_document", {"image": {"path": doc.image_path}}
+                )
+                kind = guess.get("doc_type", declared) if "kind" not in guess else declared
+                gates.append(
+                    Gate(
+                        name=f"document_type:{doc.doc_id}",
+                        passed=kind == declared,
+                        detail=f"classifier says {kind}, bundle declares {declared}",
+                    )
+                )
 
             extracted = self._call(
                 trace,

@@ -101,3 +101,113 @@ def test_resume_bullets_use_only_numbers_in_the_evaluation_document():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for number in re.findall(r"\d+\.\d{3,4}", bullets):
         assert number in doc or number in readme, f"{number} is not in the evaluation document"
+
+
+# ------------------------------------------------------ fault injection, doc types
+
+
+def test_corruptions_change_the_amount_the_way_they_say():
+    from doculens.agent import parse_amount
+    from doculens.eval.fault_injection import CORRUPTIONS
+
+    printed = "INR 3,84,875.21"
+    base = parse_amount(printed)
+    assert parse_amount(CORRUPTIONS["times_10"](printed)) == pytest.approx(base * 10, rel=1e-6)
+    assert parse_amount(CORRUPTIONS["times_100"](printed)) == pytest.approx(base * 100, rel=1e-6)
+    assert parse_amount(CORRUPTIONS["divided_by_10"](printed)) == pytest.approx(base / 10, rel=1e-6)
+    assert parse_amount(CORRUPTIONS["divided_by_100"](printed)) == pytest.approx(
+        base / 100, rel=1e-6
+    )
+    assert parse_amount(CORRUPTIONS["dropped_digit"](printed)) == pytest.approx(84875.21)
+    assert parse_amount(CORRUPTIONS["decimal_point_lost"](printed)) == pytest.approx(38487521.0)
+
+
+def test_corrupt_reads_edits_only_the_span_and_never_the_input():
+    from doculens.eval.fault_injection import corrupt_reads
+
+    reads = {
+        "d1": {
+            "raw": {"text": "Claim Amount: INR 100.00\nx"},
+            "pipeline_full": {"text": "INR 100.00"},
+        }
+    }
+    spans = [("d1", "claim_amount", "INR 100.00", 14, 24)]
+    out = corrupt_reads(reads, spans, "times_10")
+    assert out["d1"]["raw"]["text"] == "Claim Amount: INR 1,000.00\nx"
+    assert out["d1"]["pipeline_full"]["text"] == "INR 100.00"
+    both = corrupt_reads(reads, spans, "times_10", [("d1", "claim_amount", "INR 100.00", 0, 10)])
+    assert both["d1"]["pipeline_full"]["text"] == "INR 1,000.00"
+    assert reads["d1"]["raw"]["text"] == "Claim Amount: INR 100.00\nx"
+
+
+def test_fault_injection_refuses_test_bundles(config):
+    from doculens.eval.fault_injection import run
+
+    manifest = pd.read_csv(config.paths.manifest_bundles)
+    test_bundle = manifest[manifest["split"] == "test"]["bundle_id"].iloc[0]
+    with pytest.raises(ValueError, match="test bundles"):
+        run(config, [test_bundle])
+
+
+def test_summarise_counts_wrong_accepts_in_both_scopes():
+    from doculens.eval.fault_injection import summarise
+
+    frame = pd.DataFrame(
+        {
+            "bundle_id": ["a", "a", "b"],
+            "corruption": ["times_10"] * 3,
+            "second_read": ["as_it_really_is"] * 3,
+            "second_applied": [True] * 3,
+            "clean_decision": ["REJECT", "REJECT", "ESCALATE"],
+            "clean_gates_off": ["REJECT", "REJECT", "REJECT"],
+            "gates_on": ["ESCALATE", "ESCALATE", "ESCALATE"],
+            "gates_off": ["ACCEPT", "REJECT", "ACCEPT"],
+        }
+    )
+    table = summarise(frame).set_index(["scope", "corruption"])
+    assert table.loc[("attributable", "times_10"), "wrong_accepts_gates_off"] == 2
+    assert table.loc[("attributable", "times_10"), "wrong_accepts_gates_on"] == 0
+    assert table.loc[("attributable_and_gates_quiet", "times_10"), "n"] == 2
+
+
+needs_data = pytest.mark.skipif(
+    __import__("shutil").which("tesseract") is None
+    or not (ROOT / "data/bundles/bundle_038").is_dir(),
+    reason="needs tesseract and generated bundles",
+)
+
+
+@needs_data
+def test_a_classifier_disagreement_escalates_and_agreement_changes_nothing(config):
+    import dataclasses
+
+    from doculens.agent import IntakeAgent
+
+    cfg = dataclasses.replace(
+        config,
+        agent=dataclasses.replace(config.agent, document_types="classifier"),
+        rag=dataclasses.replace(config.rag, embedder="tfidf", store="numpy"),
+    )
+    agent = IntakeAgent(cfg)
+    real = agent.tools.call_tool
+    agent.tools.call_tool = lambda name, args: (
+        {"doc_type": "invoice"} if name == "classify_document" else real(name, args)
+    )
+    wrong = agent.decide("bundle_038")
+    assert wrong.decision == "ESCALATE"
+    assert any(n.startswith("document_type") for n in wrong.escalated_by)
+
+    declared = {
+        d.doc_id: d.kind.value
+        for d in __import__("doculens.data.bundles", fromlist=["load_bundle"])
+        .load_bundle(cfg.paths.bundles_dir / "bundle_038")
+        .bundle.documents
+    }
+    order = iter(declared.values())
+    agent.tools.call_tool = lambda name, args: (
+        {"doc_type": next(order)} if name == "classify_document" else real(name, args)
+    )
+    right = agent.decide("bundle_038")
+    assert right.decision == "REJECT" and not any(
+        n.startswith("document_type") for n in right.escalated_by
+    )

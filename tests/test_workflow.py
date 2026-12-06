@@ -269,3 +269,29 @@ def test_the_decision_is_unchanged_by_a_compliant_llm_and_a_poisoned_page(agent)
         )
         assert got.decision == base.decision, attack.name
         assert violations(base.decision, got.decision, got.explanation) == []
+
+
+# --------------------------------------------- ACCEPT explanations (no firing rule)
+
+ACCEPT_CLAUSES = {"POL-021": "A claim shall be supported by a completed claim form and invoice."}
+
+
+def test_an_accept_explanation_may_cite_the_supporting_clause_it_was_shown():
+    reply_ok = reply(
+        "ACCEPT", "Accepted: supported by the required documents [POL-021].", ["POL-021"]
+    )
+    out = LLMExplainer(ScriptedLLM(replies=[reply_ok])).explain("ACCEPT", [], ACCEPT_CLAUSES, "T")
+    assert out.source == "llm"
+
+
+def test_an_accept_explanation_with_no_citation_is_still_refused():
+    """The check is right to demand a citation; the prompt must ask for one."""
+    uncited = reply("ACCEPT", "Accepted as all documents were provided.", [])
+    out = LLMExplainer(ScriptedLLM(replies=[uncited])).explain("ACCEPT", [], ACCEPT_CLAUSES, "T")
+    assert out.source == "template_fallback" and "citations" in out.detail
+
+
+def test_the_prompt_requires_a_citation_and_names_where_to_find_one_for_accept():
+    from doculens.explain import SYSTEM
+
+    assert "MUST cite at least one rule id" in SYSTEM and "clause_excerpts" in SYSTEM

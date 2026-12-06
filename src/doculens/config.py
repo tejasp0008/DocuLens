@@ -344,6 +344,9 @@ class AgentConfig:
             the template as fallback). The LLM never touches the decision.
         trace_path: JSONL trace, every string PII-masked.
         ocr_cache_path: JSONL OCR cache keyed by (image sha256, engine, mode).
+        document_types: ``stored`` takes each page's type from the bundle (oracle,
+            the first evaluation); ``classifier`` takes it from the selected
+            classifier and ESCALATEs when it disagrees with the declared type.
     """
 
     min_raw_confidence: float
@@ -352,6 +355,7 @@ class AgentConfig:
     max_tool_calls: int = 40
     max_seconds: float = 180.0
     explanation: str = "template"
+    document_types: str = "stored"
     trace_path: str = "outputs/agent_trace.jsonl"
     ocr_cache_path: str = "outputs/ocr_cache/agent_ocr.jsonl"
 
@@ -1018,9 +1022,14 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         max_tool_calls=int(agent_raw.get("max_tool_calls", 40)),
         max_seconds=float(agent_raw.get("max_seconds", 180.0)),
         explanation=str(agent_raw.get("explanation", "template")),
+        document_types=str(agent_raw.get("document_types", "stored")),
         trace_path=str(agent_raw.get("trace_path", "outputs/agent_trace.jsonl")),
         ocr_cache_path=str(agent_raw.get("ocr_cache_path", "outputs/ocr_cache/agent_ocr.jsonl")),
     )
+    if agent.document_types not in ("stored", "classifier"):
+        raise ConfigError(
+            f"agent.document_types must be stored or classifier, got {agent.document_types!r}"
+        )
     if agent.explanation not in ("template", "llm"):
         raise ConfigError(f"agent.explanation must be template or llm, got {agent.explanation!r}")
 

@@ -1656,6 +1656,30 @@ Numbers are in `docs/EVALUATION.md` (generated from `results/`, guarded by
   test; a Flask-endpoint unit test (checked by hand with the test client and a
   live server); the classifier is not used on the decision path.
 
+## Release check — 2026-12-06
+
+- **v1 reproduction:** `make all` + `check-data` run; data integrity OK (3,408 files,
+  60 documents); every quality column in the six v1 result files identical to the
+  committed ones (max abs diff 0), timing columns differ. v1 test passes. Regenerated
+  files discarded (timing churn). `paper/` and tag `v1-dip` untouched.
+- **ACCEPT explanations:** cached outputs inspected at no cost. The prompt did contain
+  POL-021 and the output was reasonable, but `cited_rule_ids` was empty: the system
+  prompt never required a citation. Check correct, prompt wrong. Fixed the prompt
+  (must cite; clause_excerpts when nothing fired); re-ran only the 7 ACCEPT cases:
+  7/7 validated, 489 tokens (14,479 of the day's budget used in total). Prompt
+  versions are mixed in the sample; the injection runs used the earlier prompt.
+- **Oracle vs predicted types:** `agent.document_types: classifier` (default `stored`)
+  plus a disagreement-ESCALATE rule. Second pass on the test split, an ablation with
+  no design change, **disclosed**: 0 decisions change; the 4 misread pages are in
+  bundles that were already ESCALATE.
+- **Fault injection** (train/val only; `eval-fault-injection`): 13 over-limit bundles,
+  only 4 right on clean reads without the gates, so n is 4 bundles. Gates ON stop the
+  injected fault only when the second read is correct; corrupted the same way they
+  stop nothing. Benefit is shown by injection, not by the natural test set.
+- Docs updated (README, EVALUATION.md, RESUME_BULLETS.md): oracle disclosure, the two
+  confidence-gate figures defined by threshold and page population, the v1 pipeline
+  as a poor second read. The test split was **not** used to tune anything.
+
 ## Decisions and notes
 
 Later sessions append here. Record defaults chosen without asking, and why.
