@@ -200,6 +200,18 @@ rag:
   rerank: false
   rerank_model: cross-encoder/ms-marco-MiniLM-L-6-v2
 
+# ------------------------------------------------------------------ v2: agent
+# Deterministic intake agent. Raw Tesseract is the primary read (PLAN.md 4b);
+# the pipeline read is the fallback and the amount cross-check.
+agent:
+  # Calibrated on the VAL split, checked on test (PLAN.md Session 7). 55 -- the
+  # rule engine's own floor -- flags 0.000 of pages with raw CER > 10%, because
+  # raw Tesseract reports ~89 even on a lowlight-3 page it reads as empty. 90
+  # flags 46% of them at a 15% false-flag rate on val and 44% / 15% on test.
+  # A weak signal; the required-field and amount gates are the real backstop.
+  min_raw_confidence: 90.0
+  amount_tolerance: 0.01     # relative; 93% of Tesseract amounts land inside 1%
+
 # ------------------------------------------------------------- v2: extraction
 # Field extraction runs on the OCR transcripts stored by `eval-ocr`, so an
 # extraction evaluation re-runs no OCR at all.

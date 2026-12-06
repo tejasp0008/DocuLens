@@ -438,3 +438,18 @@ def test_the_readme_states_what_validate_claim_decides_from(readme):
     flat = " ".join(readme.split())
     assert "not from OCR output" in flat
     assert "never run on this data" in flat
+
+
+def test_the_readme_agent_sample_matches_the_results_file(readme):
+    """The one agent figure in the README, against the run that produced it."""
+    path = PROJECT_ROOT / "results" / "agent_sample.csv"
+    if not path.is_file():
+        pytest.skip("results/agent_sample.csv is absent; run `make decide LIMIT=16`")
+    frame = pd.read_csv(path)
+    agree = int((frame["decision"] == frame["expected"]).sum())
+    wrong_accepts = int(((frame["decision"] == "ACCEPT") & (frame["expected"] != "ACCEPT")).sum())
+    flat = " ".join(readme.split())
+    assert f"{agree} agree with the label" in flat
+    assert f"{len(frame)}-bundle sample" in flat
+    assert wrong_accepts == 0, "an unsafe ACCEPT appeared; the README's safety claim is now false"
+    assert "none was wrongly ACCEPTed" in flat

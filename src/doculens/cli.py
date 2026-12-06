@@ -176,6 +176,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
 
+    decide = subparsers.add_parser(
+        "decide", help="decide stored bundles from their page images with the intake agent"
+    )
+    decide.add_argument("bundles", nargs="*", help="bundle ids, e.g. bundle_001")
+    decide.add_argument("--split", default="test", help="split to sample when no ids are given")
+    decide.add_argument("--limit", type=int, default=10, help="bundles to sample")
+
     serve = subparsers.add_parser(
         "serve-mcp", help="serve the six DocuLens tools over MCP on stdio"
     )
@@ -1765,6 +1772,59 @@ def command_serve_mcp(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def command_decide(config: Config, args: argparse.Namespace) -> int:
+    """Decide bundles from their page images and compare with the labels.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.agent import IntakeAgent
+
+    manifest = pd.read_csv(config.paths.manifest_bundles)
+    if args.bundles:
+        chosen = manifest[manifest["bundle_id"].isin(args.bundles)]
+    else:
+        chosen = manifest[manifest["split"] == args.split].head(args.limit)
+    agent = IntakeAgent(config)
+    rows = []
+    for row in chosen.itertuples(index=False):
+        history = claim_number_history(manifest, row.bundle_id)
+        result = agent.decide(row.bundle_id, history)
+        rows.append((row.bundle_id, row.expected_decision, result))
+        flag = "" if result.decision == row.expected_decision else "  <-- differs"
+        print(
+            f"  {row.bundle_id}  agent={result.decision:8} expected={row.expected_decision:8}"
+            f" rules={','.join(result.rule_ids) or '-'}"
+            f"{'  gates: ' + ','.join(result.escalated_by) if result.escalated_by else ''}{flag}"
+        )
+    if rows and not args.bundles:
+        out = config.paths.results_dir / "agent_sample.csv"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(
+            {
+                "bundle_id": [b for b, _, _ in rows],
+                "split": args.split,
+                "expected": [e for _, e, _ in rows],
+                "decision": [r.decision for _, _, r in rows],
+                "rule_ids": [";".join(r.rule_ids) for _, _, r in rows],
+                "failed_gates": [";".join(r.escalated_by) for _, _, r in rows],
+                "min_raw_confidence": config.agent.min_raw_confidence,
+                "amount_tolerance": config.agent.amount_tolerance,
+            }
+        ).to_csv(out, index=False)
+        print(f"\n  written: {out}")
+    agree = sum(1 for _, expected, r in rows if r.decision == expected)
+    unsafe = sum(1 for _, expected, r in rows if r.decision == "ACCEPT" and expected != "ACCEPT")
+    print(f"\n  {agree}/{len(rows)} agree with the label; {unsafe} wrongly ACCEPTed.")
+    print(f"  A SAMPLE of {len(rows)} bundles on one split, synthetic data, rules-based")
+    print("  extraction, no LLM. Not a system accuracy.")
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -1779,6 +1839,7 @@ _COMMANDS = {
     "llm-check": command_llm_check,
     "eval-ocr": command_eval_ocr,
     "eval-extraction": command_eval_extraction,
+    "decide": command_decide,
     "serve-mcp": command_serve_mcp,
     "build-index": command_build_index,
     "search": command_search,

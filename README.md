@@ -337,6 +337,37 @@ handful of identifiers.
 
 ---
 
+## The intake agent
+
+```bash
+make decide LIMIT=16          # decide 16 test bundles from their page images
+```
+
+Images in, a cited decision out, with no LLM: read each page with raw Tesseract,
+fall back to the preprocessed read when raw confidence is below 90, extract
+fields, cross-check every amount between the two reads at 1%, run the rule
+engine on the *extracted* fields and the *measured* confidence, and retrieve the
+clauses it cites. Any failed gate — a missing required field, low confidence, an
+amount disagreement, no supporting clause, an ungrounded citation — turns the
+result into **ESCALATE, including over a rule-engine REJECT**, because the
+evidence behind either verdict is then unreliable. The sequence of tools is
+fixed in code, so document text cannot choose one.
+
+**On a 16-bundle sample of the test split: 13 agree with the label and none was
+wrongly ACCEPTed.** The three differences are all ESCALATE where the label says
+ACCEPT or REJECT. That is a sample of 16 on one split, on synthetic data, with
+rules-based extraction; it is not a system accuracy. The cost of the safety is
+visible in it: the pipeline is a poor corroborator of amounts, so some clean
+pages ESCALATE on a disagreement.
+
+The confidence floor of 90 was calibrated on the val split and checked on test.
+The rule engine's own floor of 55 flags **none** of the pages whose raw CER
+exceeds 10%, because raw Tesseract reports about 89 on a lowlight-3 page it
+reads as empty. Even 90 is a weak signal (it catches 46% of those pages at a
+15% false-flag rate); the field and amount gates are the real backstop.
+
+---
+
 ## Field extraction
 
 Turning a transcript into `{"policy_number": "POL-KL-2025-993109", ...}`. Two

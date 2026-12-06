@@ -18,7 +18,7 @@ PORT        ?= 8000
 CHROME      ?= /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data llm-check eval-ocr eval-ocr-probe classifier clean clean-results
+.PHONY: decide serve-mcp build-index eval-retrieval eval-extraction help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data llm-check eval-ocr eval-ocr-probe classifier clean clean-results
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -100,6 +100,21 @@ all: ## Full reproduction: data, evaluation, ablation, failures and report
 demo: ## Serve the live demo UI at http://127.0.0.1:$(PORT)
 	@$(PYTHON) -c "import flask" 2>/dev/null || $(PIP) install flask
 	$(PYTHON) demo/app.py -c $(CONFIG) --port $(PORT)
+
+decide: ## Decide a sample of test bundles from their page images (LIMIT=10)
+	$(PYTHON) -m doculens.cli decide --split test --limit $(or $(LIMIT),10)
+
+serve-mcp: ## Serve the six tools over MCP on stdio
+	$(PYTHON) -m doculens.cli serve-mcp
+
+build-index: ## Build the clause retrieval index
+	$(PYTHON) -m doculens.cli build-index
+
+eval-retrieval: ## Score bm25, dense and hybrid retrieval on the test queries
+	$(PYTHON) -m doculens.cli eval-retrieval --split test
+
+eval-extraction: ## Score rules field extraction on the stored OCR transcripts
+	$(PYTHON) -m doculens.cli eval-extraction --extractor rules
 
 test: ## Run the test suite
 	$(PYTHON) -m pytest

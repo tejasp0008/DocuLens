@@ -326,6 +326,22 @@ class RagConfig:
 
 
 @dataclass(frozen=True)
+class AgentConfig:
+    """Thresholds for the deterministic intake agent.
+
+    Attributes:
+        min_raw_confidence: Raw Tesseract mean confidence (0-100) below which
+            the pipeline read becomes primary and the page is flagged. Raw
+            Tesseract is the only method whose confidence tracks error.
+        amount_tolerance: Relative tolerance between the raw and pipeline reads
+            of an amount; disagreement beyond it ESCALATEs.
+    """
+
+    min_raw_confidence: float
+    amount_tolerance: float
+
+
+@dataclass(frozen=True)
 class ExtractionConfig:
     """Which field extractor to use and how to evaluate it.
 
@@ -573,6 +589,7 @@ class Config:
     classifier: ClassifierConfig
     extraction: ExtractionConfig
     rag: RagConfig
+    agent: AgentConfig
     rules_path: Path
     source_path: Path = field(default_factory=lambda: Path("configs/default.yaml"))
 
@@ -977,6 +994,12 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         min_bm25_terms=int(support_raw.get("min_bm25_terms", 2)),
     )
 
+    agent_raw = _require_mapping(raw.get("agent") or {}, "agent")
+    agent = AgentConfig(
+        min_raw_confidence=float(agent_raw.get("min_raw_confidence", 90.0)),
+        amount_tolerance=float(agent_raw.get("amount_tolerance", 0.01)),
+    )
+
     return Config(
         seed=seed,
         paths=paths,
@@ -991,6 +1014,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
         classifier=classifier,
         extraction=extraction,
         rag=rag,
+        agent=agent,
         rules_path=rules_path,
         source_path=source,
     )

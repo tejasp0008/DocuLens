@@ -1430,6 +1430,52 @@ any other client, and the document says so.
 - [ ] **The "no supporting rule found" ESCALATE rule uses the configured support gate**, `rag.support` — `min_dense_similarity: 0.45` and `min_bm25_terms: 2`, both chosen on the dev half of a 30-query out-of-corpus set. `SupportGated.decide(query)` returns the verdict and the reason, and every `RetrievedChunk` carries `supported`. The rule is: if the gate says unsupported, ESCALATE, and never decide from the passages anyway — retrieval always returns the nearest of 52 clauses, so "there is a top result" is not evidence that the corpus answers the question. Three things Session 7 must take on board, all measured in Session 5b: the gate's **false-support rate on test is 0.067** (1 of 15 out-of-corpus queries admitted, the no-claim-bonus one), its **missed-support rate is 0.190** (11 of 58 answerable queries wrongly escalated), and **the fused hybrid score cannot be used for this** — it spans 0.1364 to 0.1818 across answerable and unanswerable queries alike. The cosine floor is also **specific to the embedder it was tuned on**: under the offline TF-IDF embedder an unrelated weather question scores 0.461, above the 0.45 floor, so changing `rag.embedder` without re-tuning silently weakens the gate. The shared-term check is what keeps it working across both.
 - [ ] **The decisive claim amount is never sufficient to ACCEPT on a single OCR read.** A single read of a money field is the weakest link in the whole pipeline: a lost decimal point moves `INR 20,248.89` to `INR 20,248` without CER noticing, and a cross-contaminated read moves it to `INR 77.46`. Neither is detectable from the value alone, and neither raises the OCR confidence score (confidence is flat or uncorrelated on three of four methods). So an ACCEPT that turns on an amount requires corroboration -- a second OCR read that agrees, or the amount appearing consistently on a second document in the bundle, such as the repair estimate against the invoice. Without corroboration the decision ESCALATES, regardless of how confident any single component is.
 
+## Session 7 (minimal) — deterministic intake agent, packaged fast
+
+**Scope decision, at the user's request to pack the project quickly with
+minimum cost:** a compact agent with **no LLM**, so no Groq budget and no
+`ScriptedLLM`. Built: `src/doculens/agent.py`, `doculens decide`, `make decide`,
+`AgentConfig`, 16 tests. **Not built, and still open under Session 7:** an
+LLM-driven loop, the injection suite through a model, PII-masked loop logging,
+and Session 8's evaluation. Nothing below is a system accuracy.
+
+What it does: raw Tesseract first, pipeline fallback below the confidence floor,
+rules extraction, a 1% amount cross-check between the two reads, the rule engine
+on the **extracted** fields and **measured** confidence (the half of the
+Session 1b gap `validate_claim` never exercised), then retrieval of the cited
+clauses and a groundedness check. Every gate is recorded; any failure ESCALATEs.
+
+**Sample, `make decide LIMIT=16`:** 16 test-split bundles, 13 agree with the
+label, **0 wrongly ACCEPTed** (`results/agent_sample.csv`). The three
+differences are all ESCALATE where the label says ACCEPT or REJECT. A sample of
+16 on one split, synthetic data, rules extraction.
+
+### Two findings that changed the design
+
+- **The rule engine's confidence floor of 55 is inert.** On this data it flags
+  **0.000** of the pages whose raw CER exceeds 10%, on both val and test.
+  Raw Tesseract reports ~89 on a lowlight-3 page it reads as *empty*. The
+  agent's floor is **90**, calibrated on val (flags 45.8% of bad pages at a
+  14.9% false-flag rate) and checked on test (44.4% / 15.1%). It is a weak
+  signal and still misses over half; the required-field and amount gates are
+  the backstop. `rules.yaml` keeps its own 55 and is unchanged.
+- **A failed gate must override REJECT, not only ACCEPT.** Bundles 047 and 063
+  (lowlight 3): raw read no dates, no gate was needed to stop an ACCEPT, and the
+  rule engine REJECTed a claim from missing data (POL-008). Wrongly denying a
+  claim on a failed read is worse than escalating it, so a failed gate now
+  forces ESCALATE whatever the engine said. CLAUDE.md names only ACCEPT; this
+  is a deliberate extension. With the 90 floor the pipeline read becomes primary
+  on those pages and the confidence gate escalates.
+
+### The cost of the safety, visible in the sample
+
+`bundle_019` is a **clean** page labelled REJECT that now ESCALATEs, because the
+raw and pipeline amount reads disagree by more than 1%. The pipeline is a poor
+corroborator (Session 4b: ~6% of its amounts are off by >10x), so the
+cross-check over-escalates. That is the safe direction and was not tuned away;
+a better corroborator, or a second raw read at another scale, is the obvious
+next lever.
+
 ## Session 8 — Evaluation
 
 - [ ] End-to-end evaluation over the labelled scenarios: decision accuracy, escalation rate, citation validity
