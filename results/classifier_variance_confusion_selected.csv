@@ -1,0 +1,6 @@
+true_type,claim_form,driving_licence,invoice,pan_card,repair_estimate
+claim_form,112,0,0,0,0
+driving_licence,0,112,0,0,0
+invoice,0,1,111,0,0
+pan_card,1,46,0,65,0
+repair_estimate,0,0,0,0,112
