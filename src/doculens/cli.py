@@ -435,11 +435,23 @@ def build_parser() -> argparse.ArgumentParser:
     train_cls.add_argument(
         "--rebuild-corpus", action="store_true", help="regenerate the corpus before training"
     )
+    train_cls.add_argument("--seed", type=int, default=None, help="training seed (default: config)")
+    train_cls.add_argument(
+        "--out-dir", type=Path, default=None, help="where to save weights and the sidecar JSON"
+    )
+    train_cls.add_argument("--epochs", type=int, default=None, help="override cnn epochs")
+    train_cls.add_argument(
+        "--limit", type=int, default=None, help="train on a strided subset of N pages (dry runs)"
+    )
 
     eval_cls = subparsers.add_parser(
         "eval-classifier", help="evaluate a trained classifier on the test split"
     )
     eval_cls.add_argument("--model", default=None, help="baseline | cnn")
+    eval_cls.add_argument("--weights", type=Path, default=None, help="evaluate this weights file")
+    eval_cls.add_argument(
+        "--seed", default=None, help="seed label for the rows (default: from the sidecar)"
+    )
     eval_cls.add_argument(
         "--all-models", action="store_true", help="evaluate every trained classifier"
     )
@@ -1206,6 +1218,10 @@ def _print_v1_regression(config: Config, results: pd.DataFrame) -> None:
 def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
     """Build the classification corpus if needed and train a classifier.
 
+    Writes a provenance sidecar JSON next to the weights. ``--seed`` and
+    ``--out-dir`` make repeated runs separable; ``--limit`` and ``--epochs``
+    make a dry run cheap.
+
     Args:
         config: Validated configuration.
         args: Parsed arguments.
@@ -1213,6 +1229,18 @@ def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
     Returns:
         Process exit code.
     """
+    import dataclasses
+    import platform
+
+    from doculens.vision.provenance import sha256_file, validation_scorer, write_sidecar
+
+    if args.seed is not None:
+        config = dataclasses.replace(config, seed=args.seed)
+    if args.epochs is not None:
+        cnn_cfg = dataclasses.replace(config.classifier.cnn, epochs=args.epochs)
+        config = dataclasses.replace(
+            config, classifier=dataclasses.replace(config.classifier, cnn=cnn_cfg)
+        )
     config.seed_everything()
     name = args.model or config.classifier.model
     show = not args.no_progress
@@ -1226,12 +1254,32 @@ def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
     print("    " + counts.to_string().replace("\n", "\n    "))
 
     training = classifier_samples(manifest, "train")
+    validation = classifier_samples(manifest, "val")
+    if args.limit:
+        stride = max(1, len(training) // args.limit)
+        training = training[::stride][: args.limit]
+        validation = validation[:: max(1, len(validation) // 10)][:10]
     classifier = build_classifier(config, name)
+    val_images = [load_classifier_image(config, s) for s in validation]
+    val_labels = [s.doc_type for s in validation]
+    score = validation_scorer(classifier, val_images, val_labels) if validation else None
+    history: list[dict[str, float]] = []
+
+    def on_epoch(epoch: int, train_loss: float) -> None:
+        accuracy, loss = score() if score else (float("nan"), float("nan"))
+        history.append(
+            {"epoch": epoch, "train_loss": train_loss, "val_accuracy": accuracy, "val_loss": loss}
+        )
+        print(
+            f"  epoch {epoch}: train loss {train_loss:.4f}  val acc {accuracy:.4f}  loss {loss:.4f}"
+        )
+
     started = time.perf_counter()
     if name == "cnn":
         classifier.fit_batches(
             lambda epoch: augmented_training_images(config, training, epoch),
             [s.doc_type for s in classifier_samples(manifest)],
+            on_epoch=on_epoch,
         )
     else:
         images = [load_classifier_image(config, s) for s in training]
@@ -1239,19 +1287,62 @@ def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
     elapsed = time.perf_counter() - started
 
     destination = classifier_model_path(config, name)
+    if args.out_dir or (args.seed is not None and name == "cnn"):
+        folder = args.out_dir or destination.parent
+        stem = destination.stem + (f"_seed{args.seed}" if args.seed is not None else "")
+        destination = folder / f"{stem}{destination.suffix}"
+    destination.parent.mkdir(parents=True, exist_ok=True)
     classifier.save(destination)
     print(f"\n  model:    {classifier.name} ({classifier.version()})")
     print(f"  trained:  {len(training)} pages in {elapsed:.1f}s")
     print(f"  saved:    {destination}")
 
-    validation = classifier_samples(manifest, "val")
-    if validation:
-        correct = sum(
-            classifier.predict(load_classifier_image(config, s)).doc_type == s.doc_type
-            for s in validation
-        )
-        print(f"  val acc:  {correct / len(validation):.4f}  (n={len(validation)}, clean pages)")
+    final_acc, final_loss = score() if score else (float("nan"), float("nan"))
+    print(f"  val acc:  {final_acc:.4f}  loss {final_loss:.4f}  (n={len(validation)}, clean pages)")
+    cnn_cfg = config.classifier.cnn
+    record = {
+        "model": classifier.name,
+        "model_version": classifier.version(),
+        "seed": config.seed,
+        "epochs": cnn_cfg.epochs if name == "cnn" else None,
+        "learning_rate": cnn_cfg.lr if name == "cnn" else None,
+        "batch_size": cnn_cfg.batch_size if name == "cnn" else None,
+        "augmentation": {
+            "augment_share": cnn_cfg.augment_share,
+            "draw": "per epoch, seeded on (epoch, doc_id); independent of --seed",
+        }
+        if name == "cnn"
+        else None,
+        "device": getattr(classifier, "_resolved_device", None) or "cpu",
+        "torch_version": _version_of("torch"),
+        "timm_version": _version_of("timm"),
+        "python": platform.python_version(),
+        "hash_manifest_sha256": sha256_file(config.paths.root / "data" / "hashes.csv"),
+        "classifier_manifest_sha256": sha256_file(config.paths.classifier_manifest),
+        "reference_date": str(config.data.reference_date),
+        "n_train_pages": len(training),
+        "n_val_pages": len(validation),
+        "n_test_pages": len(classifier_samples(manifest, "test")),
+        "dry_run_subset": bool(args.limit),
+        "val_accuracy_per_epoch": [h["val_accuracy"] for h in history],
+        "val_loss_per_epoch": [h["val_loss"] for h in history],
+        "train_loss_per_epoch": [h["train_loss"] for h in history],
+        "final_val_accuracy": final_acc,
+        "final_val_loss": final_loss,
+        "train_seconds": round(elapsed, 1),
+    }
+    print(f"  sidecar:  {write_sidecar(destination, record)}")
     return EXIT_OK
+
+
+def _version_of(package: str) -> str:
+    """Return an installed package's version, or ``absent``."""
+    from importlib import metadata
+
+    try:
+        return metadata.version(package)
+    except metadata.PackageNotFoundError:
+        return "absent"
 
 
 def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
@@ -1271,14 +1362,26 @@ def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
     names = list(CLASSIFIERS) if args.all_models else [args.model or config.classifier.model]
 
     frames = []
+    from doculens.vision.provenance import seed_of
+
+    run_seeds: dict[str, str] = {}
     for name in names:
-        path = classifier_model_path(config, name)
+        path = (
+            args.weights
+            if (args.weights and not args.all_models)
+            else classifier_model_path(config, name)
+        )
         if not path.is_file():
             print(f"  (skipping {name}: no trained model at {path})", file=sys.stderr)
             continue
         classifier = build_classifier(config, name)
         classifier.load(path)
         results = predict_split(config, classifier, test, show_progress=not args.no_progress)
+        seed = str(args.seed) if args.seed is not None else seed_of(path, str(config.seed))
+        if name == "cnn" and args.seed is None:
+            seed = seed_of(path)
+        results["seed"] = seed
+        run_seeds[name] = seed
         frames.append(results)
 
         headline = summarise_classifier(results, classes)
@@ -1301,8 +1404,25 @@ def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
     combined = pd.concat(frames, ignore_index=True)
     config.paths.ensure_dirs()
     destination = config.paths.results_dir / "classifier_long.csv"
+    runs_dir = config.paths.results_dir / "classifier_runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    for frame in frames:
+        model_name, run_seed = frame["model"].iloc[0], frame["seed"].iloc[0]
+        frame.to_csv(runs_dir / f"classifier_{model_name}_seed{run_seed}.csv", index=False)
+    # Merge: replace only the (model, seed) runs just evaluated; keep every other row.
+    if destination.is_file():
+        old = pd.read_csv(destination, dtype={"seed": str})
+        if "seed" not in old.columns:
+            old["seed"] = (
+                old["model"].map({"baseline_layout": str(config.seed)}).fillna("unrecorded")
+            )
+        fresh = set(zip(combined["model"], combined["seed"], strict=True))
+        keep = ~pd.Series(list(zip(old["model"], old["seed"], strict=True)), index=old.index).isin(
+            fresh
+        )
+        combined = pd.concat([old[keep], combined], ignore_index=True)
     combined.to_csv(destination, index=False)
-    print(f"\n  long-format results: {destination}")
+    print(f"\n  long-format results: {destination}  (per-run files in {runs_dir})")
     print(
         "\n  Reported for synthetic, templated layouts: five fixed templates sharing a font,\n"
         "  margins and field order. This is not evidence about real document classification."

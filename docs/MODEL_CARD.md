@@ -20,17 +20,32 @@ dataset is a figure about data that no longer exists.
 | `baseline_layout` | `reference_date` 2026-11-10 | `reference_date` 2026-11-10 |
 | `cnn_resnet18` | **not recorded** (see below) | `reference_date` 2026-11-10 |
 
-**CNN provenance, updated 2026-12-06.** `outputs/models/classifier_cnn.pt` was
-last written 2026-12-06 11:42, after the corpus was regenerated on 2026-12-05
-13:04, so it is *not* the pre-pin artefact the card previously described. It was
-not trained by the Session 7 work and no training log was kept, so **what it was
-trained on, for how many epochs and with what seed is not recorded here**; the
-`e12-s224` in its version string is the config's, not a verified fact about this
-file. Its numbers below are measured (`eval-classifier --all-models`, 2026-12-06)
-on the regenerated corpus and are materially worse than the earlier artefact's
-(accuracy 0.8589 -> 0.7804, macro-F1 0.8604 -> 0.7769). The earlier figures
-describe a file that no longer exists and are withdrawn. Treat the CNN rows as
-"a CNN of unrecorded provenance", not as a result about ResNet-18.
+**CNN runs, updated 2026-12-06.** There are two measured CNN runs, and they
+disagree:
+
+| run | weights | training configuration | test accuracy | macro-F1 |
+| --- | --- | --- | --- | --- |
+| run 1 | overwritten, no longer exist | not recorded | 0.8589 | 0.8604 |
+| run 2 (current) | `outputs/models/classifier_cnn.pt`, written 2026-12-06 11:42 | not recorded | 0.7804 | 0.7769 |
+
+Run 1 was scored on the regenerated corpus too, so both rows are on the same
+test pages. Run 2 was written after the 2026-12-05 13:04 regeneration; the
+`e12-s224` in its version string is the config's, not a verified fact about
+either file. Both configurations are unrecorded, so **the two runs are not
+known to differ only by seed** -- the 7.9-point gap (0.8589 against 0.7804) is
+a lower bound on training-to-training spread for this setup, not an estimate of
+it. Training now writes a sidecar JSON (seed, epochs, learning rate, batch
+size, augmentation, device, library versions, hash-manifest digest, split
+counts, per-epoch validation accuracy and loss) and records its seed; see
+[the three-seed section](#three-seed-variance) below.
+
+**The CNN-over-baseline claim is unsupported at this test size.** The baseline
+scores 0.7286 from a single deterministic fit. Run 1 is 13.0 points above it,
+run 2 is 5.2 points above, and the runs differ from each other by more than
+that. The test set is 35 documents (the 560 page-conditions are the same 35
+pages degraded 16 ways, not 560 independent pages), so no interval around any
+of these figures excludes the others. Treat the CNN as no better than the
+baseline until the seeds below say otherwise.
 
 The baseline was refitted on the pinned corpus and its numbers are identical to
 four decimal places, at every condition. That is explainable rather than
@@ -157,7 +172,7 @@ own.** Reading them:
   gap of 0.0000 in every scope (its predictions change on 1.8% of pages when the
   marker is masked, with no net accuracy change). Given its unrecorded
   provenance, that is a measurement of this file, not a claim that ResNet-18 is
-  marker-independent. The earlier artefact's +0.0580 is withdrawn with it.
+  marker-independent. Run 1's +0.0580 gap does not carry over to run 2.
 - **The gap on non-identity layouts is exactly 0.000 for both models — and it
   is 0.000 for a stronger reason than "the model is robust".** On
   `claim_form`, `invoice` and `repair_estimate` the marker band falls on blank
@@ -185,12 +200,26 @@ own.** Reading them:
 - **Degradations are applied one at a time**, while a real photograph is
   blurred *and* skewed *and* unevenly lit at once.
 - **One seed.** Both models are seeded and reproducible, but variance across
-  seeds was not measured, so "the CNN beats the baseline by 13.0 points" is one
-  run, not a distribution.
+  seeds had not been measured, and the two unrecorded CNN runs already differ
+  by 7.9 points, so "the CNN beats the baseline" is not supported.
 - **The baseline's skew collapse is a feature-design artefact**, not a finding
   about layout statistics in general; deskewing first (the v1 DIP pipeline
   already does) would likely remove it. It was not combined with the pipeline
   here because that is a different experiment.
+
+## Three-seed variance
+
+Selection rule, fixed before any seed was trained (PLAN.md Session 7b): the
+agent's classifier is the seed with the best **validation** accuracy, ties
+broken by lower validation loss. The test split is read only to report the
+mean, minimum and maximum over seeds.
+
+PENDING: seeds 1-3 have not been trained yet. Run the commands in PLAN.md
+Session 7b, then replace this paragraph with the table below, which
+`tests/test_model_card.py` ties to `results/classifier_long.csv`.
+
+| seed | test accuracy | macro-F1 |
+| --- | --- | --- |
 
 ## Intended and unintended use
 

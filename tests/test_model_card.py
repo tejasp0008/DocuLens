@@ -47,7 +47,11 @@ def results() -> pd.DataFrame:
     """The classifier results the card is supposed to be reporting."""
     if not CLASSIFIER_LONG.is_file():
         pytest.skip("results/classifier_long.csv is absent; run `make classifier`")
-    frame = pd.read_csv(CLASSIFIER_LONG)
+    frame = pd.read_csv(CLASSIFIER_LONG, dtype={"seed": str})
+    if "seed" in frame.columns:
+        # The card's main tables describe the baseline and CNN run 2; the numbered
+        # seeds belong to the three-seed table, tested separately below.
+        frame = frame[frame["seed"].isin(["42", "unrecorded"])]
     required = {"model", "marker", "correct", "true_type", "degradation", "level"}
     missing = required - set(frame.columns)
     assert not missing, f"results file is missing {sorted(missing)}"
@@ -251,8 +255,9 @@ def test_the_card_names_the_dataset_its_numbers_belong_to(card):
 
 def test_the_card_discloses_the_cnn_provenance_debt(card):
     """Until the CNN is refitted, the card must say so where the numbers are."""
-    assert "provenance" in card
     assert "not recorded" in card
+    assert "run 1" in card and "0.8589" in card and "overwritten" in card
+    assert "unsupported at this test size" in card
 
 
 def test_the_card_keeps_its_synthetic_templated_qualifier(card):
@@ -266,3 +271,29 @@ def test_the_card_keeps_its_synthetic_templated_qualifier(card):
     flat = " ".join(card.lower().split())
     assert "synthetic, templated layouts" in flat
     assert "no number here is evidence about real document classification" in flat
+
+
+# ------------------------------------------------------------ three-seed table
+
+
+def test_the_three_seed_table_matches_the_results_and_the_card_states_its_rule(card):
+    """Each seed's row is tied to the results file; empty is allowed until trained."""
+    assert "validation** accuracy, ties" in card and "lower validation loss" in card
+    if not CLASSIFIER_LONG.is_file():
+        pytest.skip("results/classifier_long.csv is absent")
+    frame = pd.read_csv(CLASSIFIER_LONG, dtype={"seed": str})
+    section = _section(card, "## Three-seed variance")
+    rows = re.findall(r"^\|\s*(\d+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|", section, re.MULTILINE)
+    if not rows:
+        assert "PENDING" in section, "no seed rows and no PENDING marker"
+        return
+    cnn = frame[(frame["model"] == "cnn_resnet18") & (frame["seed"] != "unrecorded")]
+    for seed, accuracy, macro in rows:
+        run = cnn[cnn["seed"] == seed]
+        assert not run.empty, f"card lists seed {seed} but the results file has none"
+        assert float(accuracy) == pytest.approx(
+            _accuracy(run, "cnn_resnet18", "present"), abs=TOLERANCE
+        )
+        assert float(macro) == pytest.approx(
+            _macro_f1(run, "cnn_resnet18", "present"), abs=TOLERANCE
+        )

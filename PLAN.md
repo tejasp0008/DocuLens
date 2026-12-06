@@ -1540,6 +1540,54 @@ not started.
 - Not done: Session 8 evaluation; the workflow on the full test split;
   LLM-extraction in the workflow.
 
+## Session 7b — classifier variance, 2026-12-06
+
+**Selection rule, recorded before any seed is trained.** The agent's classifier
+is the seed with the best **validation** accuracy, ties broken by lower
+validation loss (both read from each run's sidecar JSON, final epoch). The test
+split is read only to report mean, min and max over seeds; it never picks a
+model. Validation is 25 clean pages, so accuracy moves in steps of 0.04 and
+ties are likely, which is why the loss tie-break is fixed now.
+
+- [x] `train-classifier` writes `<weights>.json`: seed, epochs, lr, batch size,
+  augmentation (share; the draw is seeded on (epoch, doc_id), **independent of
+  `--seed`**, so seeds vary init and batch order, not augmentation), device,
+  torch/timm/python versions, sha256 of `data/hashes.csv` and of the classifier
+  manifest, train/val/test counts, per-epoch train loss and val accuracy/loss,
+  timestamp. New flags `--seed`, `--out-dir`, `--epochs`, `--limit` (dry run).
+  A seeded run saves as `classifier_cnn_seedN.pt`, never over the current one.
+- [x] `eval-classifier` takes `--weights` and `--seed`, adds a `seed` column,
+  writes `results/classifier_runs/classifier_<model>_seed<N>.csv` and merges
+  into `classifier_long.csv` replacing only the (model, seed) rows it
+  re-evaluated. Existing rows are labelled `42` (baseline) and `unrecorded`
+  (the current CNN). Merge checked on a dry-run seed and then reverted.
+- [x] Dry run only (15 pages, 2 epochs, scratch directory): works, sidecar
+  written, current weights byte-identical (md5 unchanged). Its 0.0 val accuracy
+  is a 2-epoch, 15-page smoke test and is not a result.
+- Model card: run 1 (0.8589 / 0.8604, weights overwritten, configuration not
+  recorded) kept beside run 2 (0.7804 / 0.7769); spread stated as **7.9
+  points** (computed, not the 8 in the brief); CNN-over-baseline marked
+  unsupported; three-seed section left PENDING and tied to the results file.
+
+**Commands to run, sequentially (about a minute each on this machine):**
+
+```bash
+for s in 1 2 3; do
+  doculens --no-progress train-classifier --model cnn --seed $s --out-dir outputs/models/seeds &&
+  doculens --no-progress eval-classifier --model cnn \
+    --weights outputs/models/seeds/classifier_cnn_seed$s.pt --seed $s
+done
+python - <<'PY'   # apply the selection rule; the test split is not read here
+import json, glob
+runs = [json.load(open(f)) for f in sorted(glob.glob("outputs/models/seeds/*.json"))]
+best = max(runs, key=lambda r: (r["final_val_accuracy"], -r["final_val_loss"]))
+print({r["seed"]: (r["final_val_accuracy"], round(r["final_val_loss"], 4)) for r in runs}, "->", best["seed"])
+PY
+```
+
+Then fill the card's three-seed table (seed, test accuracy, macro-F1) from
+`classifier_long.csv`; `tests/test_model_card.py` ties each row.
+
 ## Session 8 — Evaluation
 
 - [ ] End-to-end evaluation over the labelled scenarios: decision accuracy, escalation rate, citation validity
