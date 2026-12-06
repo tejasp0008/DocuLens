@@ -18,16 +18,19 @@ dataset is a figure about data that no longer exists.
 | rows in `results/classifier_long.csv` | trained on | evaluated on |
 | --- | --- | --- |
 | `baseline_layout` | `reference_date` 2026-11-10 | `reference_date` 2026-11-10 |
-| `cnn_resnet18` | **the superseded pre-pin corpus** | `reference_date` 2026-11-10 |
+| `cnn_resnet18` | **not recorded** (see below) | `reference_date` 2026-11-10 |
 
-**The CNN artefact is a known provenance debt, not a settled result.**
-`outputs/models/classifier_cnn.pt` was fitted before the clock was pinned, so
-it was trained on pages that cannot be regenerated. Its *measured* numbers
-barely moved when the corpus was corrected — accuracy 0.8571 to 0.8589, one
-page in 560, with 13 of 16 capture conditions identical — so there is no
-metrics argument for refitting. There is an attribution argument: a number is
-only attributable if the thing that produced it is. Refit it before these
-figures are quoted anywhere that matters. See `results/STALE.md`.
+**CNN provenance, updated 2026-12-06.** `outputs/models/classifier_cnn.pt` was
+last written 2026-12-06 11:42, after the corpus was regenerated on 2026-12-05
+13:04, so it is *not* the pre-pin artefact the card previously described. It was
+not trained by the Session 7 work and no training log was kept, so **what it was
+trained on, for how many epochs and with what seed is not recorded here**; the
+`e12-s224` in its version string is the config's, not a verified fact about this
+file. Its numbers below are measured (`eval-classifier --all-models`, 2026-12-06)
+on the regenerated corpus and are materially worse than the earlier artefact's
+(accuracy 0.8589 -> 0.7804, macro-F1 0.8604 -> 0.7769). The earlier figures
+describe a file that no longer exists and are withdrawn. Treat the CNN rows as
+"a CNN of unrecorded provenance", not as a result about ResNet-18.
 
 The baseline was refitted on the pinned corpus and its numbers are identical to
 four decimal places, at every condition. That is explainable rather than
@@ -101,18 +104,18 @@ was not consulted.
 | model | accuracy | macro-F1 | n |
 | --- | --- | --- | --- |
 | baseline | 0.7286 | 0.7522 | 560 |
-| **cnn** | **0.8589** | **0.8604** | 560 |
+| **cnn** | **0.7804** | **0.7769** | 560 |
 
 ### Accuracy by condition
 
 | condition | baseline | cnn |
 | --- | --- | --- |
-| none | 1.000 | 1.000 |
-| blur 1 / 2 / 3 | 1.000 / 1.000 / 0.629 | 1.000 / 1.000 / 1.000 |
-| jpeg 1 / 2 / 3 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
+| none | 1.000 | 0.914 |
+| blur 1 / 2 / 3 | 1.000 / 1.000 / 0.629 | 0.943 / 0.886 / 0.886 |
+| jpeg 1 / 2 / 3 | 1.000 / 1.000 / 1.000 | 0.914 / 0.914 / 0.886 |
 | noise 1 / 2 / 3 | 1.000 / 1.000 / 0.229 | 1.000 / 1.000 / 1.000 |
-| lowlight 1 / 2 / 3 | 1.000 / 1.000 / 0.200 | 0.886 / 0.714 / 0.543 |
-| skew 1 / 2 / 3 | 0.200 / 0.200 / 0.200 | 0.771 / 0.429 / 0.400 |
+| lowlight 1 / 2 / 3 | 1.000 / 1.000 / 0.200 | 1.000 / 0.400 / 0.486 |
+| skew 1 / 2 / 3 | 0.200 / 0.200 / 0.200 | 0.457 / 0.400 / 0.400 |
 
 The headline averages hide two different failure shapes, which is exactly why
 this table is here:
@@ -122,9 +125,10 @@ this table is here:
   profiles, and rotating the page shears every one of them. It also collapses
   at the highest noise and lowlight, where its fixed ink threshold of 128 stops
   separating ink from paper.
-- **The CNN is untroubled by blur, JPEG and noise** (1.000 throughout) but
-  degrades on lowlight and skew. Both are in its augmentation, so this is not
-  an unseen-distortion failure; 60 training pages is simply not many.
+- **The CNN of unrecorded provenance is untroubled only by noise** (1.000) and
+  is below 1.000 even on clean pages (0.914). It degrades on lowlight 2-3
+  (0.400, 0.486) and skew (0.400-0.457). It is weakest on `claim_form` (0.482)
+  and `pan_card` (0.688) and perfect on `invoice` and `driving_licence`.
 
 ### SPECIMEN marker ablation
 
@@ -141,16 +145,19 @@ conditions.
 | baseline | all classes | 0.7286 | 0.6893 | **+0.0393** |
 | baseline | identity layouts only | 0.8214 | 0.7232 | **+0.0982** |
 | baseline | other layouts | 0.6667 | 0.6667 | 0.0000 |
-| cnn | all classes | 0.8589 | 0.8357 | **+0.0232** |
-| cnn | identity layouts only | 0.8705 | 0.8125 | **+0.0580** |
-| cnn | other layouts | 0.8512 | 0.8512 | 0.0000 |
+| cnn | all classes | 0.7804 | 0.7804 | 0.0000 |
+| cnn | identity layouts only | 0.8438 | 0.8438 | 0.0000 |
+| cnn | other layouts | 0.7381 | 0.7381 | 0.0000 |
 
 **Both numbers are reported, and the higher one is not the headline on its
 own.** Reading them:
 
-- The shortcut is **real but small**. Removing the marker costs the baseline
-  9.8 points and the CNN 5.8 points on the two classes that carry it. Neither
-  model is mostly riding on it, but neither is independent of it either.
+- The shortcut is **real but small for the baseline**: removing the marker costs
+  it 9.8 points on the two classes that carry it. The current CNN file shows a
+  gap of 0.0000 in every scope (its predictions change on 1.8% of pages when the
+  marker is masked, with no net accuracy change). Given its unrecorded
+  provenance, that is a measurement of this file, not a claim that ResNet-18 is
+  marker-independent. The earlier artefact's +0.0580 is withdrawn with it.
 - **The gap on non-identity layouts is exactly 0.000 for both models — and it
   is 0.000 for a stronger reason than "the model is robust".** On
   `claim_form`, `invoice` and `repair_estimate` the marker band falls on blank

@@ -251,8 +251,8 @@ def test_the_card_names_the_dataset_its_numbers_belong_to(card):
 
 def test_the_card_discloses_the_cnn_provenance_debt(card):
     """Until the CNN is refitted, the card must say so where the numbers are."""
-    assert "superseded" in card
-    assert "provenance debt" in card
+    assert "provenance" in card
+    assert "not recorded" in card
 
 
 def test_the_card_keeps_its_synthetic_templated_qualifier(card):

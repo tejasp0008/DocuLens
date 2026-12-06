@@ -210,7 +210,15 @@ agent:
   # flags 46% of them at a 15% false-flag rate on val and 44% / 15% on test.
   # A weak signal; the required-field and amount gates are the real backstop.
   min_raw_confidence: 90.0
-  amount_tolerance: 0.01     # relative; 93% of Tesseract amounts land inside 1%
+  amount_tolerance: 0.001    # relative; chosen on val (PLAN.md Session 7 finish); was 0.01
+  label_window_chars: 80     # evidence span must sit this close after its printed label
+  max_tool_calls: 40         # hard limits per bundle; hitting one ESCALATEs
+  max_seconds: 180
+  # template (deterministic, grounded, free) | llm (optional; validated, falls
+  # back to the template). The LLM never chooses tools or decisions.
+  explanation: template
+  trace_path: outputs/agent_trace.jsonl          # JSONL, PII-masked
+  ocr_cache_path: outputs/ocr_cache/agent_ocr.jsonl
 
 # ------------------------------------------------------------- v2: extraction
 # Field extraction runs on the OCR transcripts stored by `eval-ocr`, so an

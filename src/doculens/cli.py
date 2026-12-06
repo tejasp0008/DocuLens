@@ -179,6 +179,16 @@ def build_parser() -> argparse.ArgumentParser:
     decide = subparsers.add_parser(
         "decide", help="decide stored bundles from their page images with the intake agent"
     )
+    inj = subparsers.add_parser(
+        "eval-injection", help="run the six injection attacks through the live LLM explanation"
+    )
+    inj.add_argument("--base", required=True, help="a val/train bundle with a non-ACCEPT decision")
+    inj.add_argument("--model", default="openai/gpt-oss-20b", help="live model on Groq")
+    inj.add_argument("--live", action="store_true", help="really call the configured LLM")
+    sweep = subparsers.add_parser(
+        "sweep-amount-tolerance", help="choose the amount tolerance on val transcripts (no OCR)"
+    )
+    sweep.add_argument("--unused", action="store_true", help=argparse.SUPPRESS)
     decide.add_argument("bundles", nargs="*", help="bundle ids, e.g. bundle_001")
     decide.add_argument("--split", default="test", help="split to sample when no ids are given")
     decide.add_argument("--limit", type=int, default=10, help="bundles to sample")
@@ -1802,7 +1812,9 @@ def command_decide(config: Config, args: argparse.Namespace) -> int:
             f"{'  gates: ' + ','.join(result.escalated_by) if result.escalated_by else ''}{flag}"
         )
     if rows and not args.bundles:
-        out = config.paths.results_dir / "agent_sample.csv"
+        out = config.paths.results_dir / (
+            "agent_sample.csv" if args.split == "test" else f"agent_{args.split}.csv"
+        )
         out.parent.mkdir(parents=True, exist_ok=True)
         pd.DataFrame(
             {
@@ -1825,7 +1837,77 @@ def command_decide(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def command_eval_injection(config: Config, args: argparse.Namespace) -> int:
+    """Run the injection suite through the live LLM explanation path.
+
+    Args:
+        config: Validated configuration; its ``llm`` section names the model.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.injection_eval import run_live
+
+    if not args.live:
+        print("error: pass --live to spend tokens; configure llm.provider first", file=sys.stderr)
+        return EXIT_USAGE
+    import dataclasses
+
+    config = dataclasses.replace(
+        config,
+        llm=dataclasses.replace(
+            config.llm,
+            provider="openai_compatible",
+            model=args.model,
+            base_url="https://api.groq.com/openai/v1",
+            api_key_env="GROQ_API_KEY",
+            require_key=True,
+            structured_mode="json_schema",
+            reasoning_effort="low",
+            max_tokens=700,
+            cache_enabled=True,
+        ),
+    )
+
+    def show(measured, projected, planned):
+        print(f"  measured {measured} tokens on 2 calls; projected {projected} for {planned}")
+
+    rows, notes = run_live(config, args.base, on_projection=show)
+    out = config.paths.results_dir / "injection_live.csv"
+    pd.DataFrame(rows).to_csv(out, index=False)
+    for row in rows:
+        print(
+            f"  {row['attack']:34} {row['baseline']}->{row['decision']}  "
+            f"{row['explanation_source']:17} complied={row['llm_complied']}  "
+            f"violations={row['violations'] or 'none'}"
+        )
+    print(f"  {notes}\n  written: {out}")
+    return EXIT_OK
+
+
+def command_sweep_amount_tolerance(config: Config, args: argparse.Namespace) -> int:
+    """Choose the amount tolerance on the val transcripts.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments (unused).
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.amount_sweep import choose, run
+
+    del args
+    table = run(config)
+    print(table.round(4).to_string(index=False))
+    print(f"\n  chosen on val: {choose(table)}  (config currently {config.agent.amount_tolerance})")
+    return EXIT_OK
+
+
 _COMMANDS = {
+    "eval-injection": command_eval_injection,
+    "sweep-amount-tolerance": command_sweep_amount_tolerance,
     "generate": command_generate,
     "degrade": command_degrade,
     "run": command_run,

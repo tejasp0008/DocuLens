@@ -337,28 +337,53 @@ handful of identifiers.
 
 ---
 
-## The intake agent
+## The guarded agent workflow
 
 ```bash
 make decide LIMIT=16          # decide 16 test bundles from their page images
+doculens decide --split val --limit 20
 ```
 
-Images in, a cited decision out, with no LLM: read each page with raw Tesseract,
-fall back to the preprocessed read when raw confidence is below 90, extract
-fields, cross-check every amount between the two reads at 1%, run the rule
-engine on the *extracted* fields and the *measured* confidence, and retrieve the
-clauses it cites. Any failed gate — a missing required field, low confidence, an
-amount disagreement, no supporting clause, an ungrounded citation — turns the
-result into **ESCALATE, including over a rule-engine REJECT**, because the
-evidence behind either verdict is then unreliable. The sequence of tools is
-fixed in code, so document text cannot choose one.
+**Design decision: tool routing is fixed in code, with conditional fallbacks.
+The LLM never chooses tools or decisions.** That is deliberate: document text
+cannot steer tool use when nothing that reads it picks the tools. This is a
+guarded agent *workflow*, not an LLM-driven agent loop, and LLM tool selection
+is not built.
 
-**On a 16-bundle sample of the test split: 13 agree with the label and none was
-wrongly ACCEPTed.** The three differences are all ESCALATE where the label says
-ACCEPT or REJECT. That is a sample of 16 on one split, on synthetic data, with
-rules-based extraction; it is not a system accuracy. The cost of the safety is
-visible in it: the pipeline is a poor corroborator of amounts, so some clean
-pages ESCALATE on a disagreement.
+Nodes, in order, each recorded in a PII-masked JSONL trace
+(`outputs/agent_trace.jsonl`) with hard limits on tool calls (40) and
+wall-clock time (180 s) that ESCALATE when crossed: `read` -> `extract` ->
+`cross_check` -> `decide` -> `retrieve` -> `ground` -> `explain`.
+
+Images in, a cited decision out: read each page with raw Tesseract (results
+cached by image sha256, engine and mode, and seeded from the stored `eval-ocr`
+transcripts, so evaluation never re-runs OCR), fall back to the preprocessed
+read when raw confidence is below 90, extract fields, cross-check every amount
+between the two reads (relative tolerance in config), require the decisive
+amount to be read twice, run the rule engine on the *extracted* fields and the
+*measured* confidence, and retrieve the clauses it cites. The decision carries
+`cited_rule_ids` and evidence spans, each checked to sit next to its field's
+printed label. Any failed gate — a missing required field, low confidence, an
+amount disagreement or single read, a span not next to its label, no supporting
+clause, an ungrounded citation — turns the result into **ESCALATE, including
+over a rule-engine REJECT**, because the evidence behind either verdict is then
+unreliable.
+
+The explanation is a deterministic template by default. `agent.explanation: llm`
+adds an optional model-written one: its input is under 1,000 tokens (decision,
+firing rules, at most three clause excerpts, no raw OCR text), it is validated
+against the facts, and any failure falls back to the template. The decision is
+final before the model is called and the model cannot change it.
+
+**The first workflow, on a 16-bundle sample of the test split: 13 agree with the
+label and none was wrongly ACCEPTed.** That run (`results/agent_sample.csv`)
+predates the corroboration and label-adjacency gates and used a 1% amount
+tolerance; it was not re-run, because those 16 test bundles have been seen. The
+three differences are all ESCALATE where the label says ACCEPT or REJECT. A
+sample of 16 on one split, on synthetic data, with rules-based extraction; it
+is not a system accuracy. The current workflow on 20 val bundles: 17 agree, 0
+wrongly ACCEPTed. The cost of the safety is visible in both: the pipeline is a
+poor corroborator of amounts, so some clean pages ESCALATE on a disagreement.
 
 The confidence floor of 90 was calibrated on the val split and checked on test.
 The rule engine's own floor of 55 flags **none** of the pages whose raw CER

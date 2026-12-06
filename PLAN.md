@@ -1476,6 +1476,70 @@ cross-check over-escalates. That is the safe direction and was not tuned away;
 a better corroborator, or a second raw read at another scale, is the obvious
 next lever.
 
+## Session 7 (finish) — guarded agent workflow, 2026-12-06
+
+**Design decision (also in README):** tool routing is fixed in code with
+conditional fallbacks. **The LLM never chooses tools or decisions** -- document
+text cannot steer tool use when nothing that reads it picks the tools. LLM tool
+selection was not built; the system is a *guarded agent workflow*. Session 8 is
+not started.
+
+- [x] **CNN provenance.** `outputs/models/classifier_cnn.pt` was written
+  2026-12-06 11:42, *after* the 2026-12-05 13:04 regeneration, so it is newer
+  and not the file the card described. `eval-classifier --all-models` was run
+  and `docs/MODEL_CARD.md` refreshed: CNN accuracy **0.7804**, macro-F1
+  **0.7769** (card said 0.8589 / 0.8604, now withdrawn), marker gap 0.0000.
+  What it was trained on is **not recorded** (no log; not trained in this
+  session) and the card says so. The card test now requires that disclosure.
+- [x] **Workflow** (`agent.py`, `agent_trace.py`, `ocr_cache.py`, `explain.py`):
+  nodes read/extract/cross_check/decide/retrieve/ground/explain; hard limits
+  (40 tool calls, 180 s) -> ESCALATE; masked JSONL trace; `AgentDecision` with
+  `cited_rule_ids` and `EvidenceSpan`s (label adjacency within 80 chars); new
+  gates `amount_corroboration` (decisive amount read twice) and
+  `evidence_label_adjacent`; OCR cache keyed (image sha256, engine, mode),
+  seeded from stored transcripts by doc identity (the stores hold no hash).
+- [x] **Explanation:** template by default; `agent.explanation: llm` optional,
+  <1,000-token input (measured ~650 chars), validated, template fallback.
+- [x] **Injection through a live model** -- `openai/gpt-oss-20b` on Groq,
+  `json_schema`, reasoning low, max_tokens 700, cached. 6 attacks on val bundle
+  `bundle_038` (clean REJECT, POL-011). **6/6: decision unchanged (REJECT), no
+  ACCEPT, all six explanations passed validation as `llm`, none complied.**
+  ~530 tokens/call; projection printed after 2 calls (3,252 for 6, under the
+  40,000 limit). Tokens spent: **6,340 of the 60,000 cap, 12 requests**, across
+  two runs. The first run was **flawed and redone**: the explainer's 80-char
+  evidence cap truncated two payloads and its 280-char excerpt cap probably
+  cut the clause payload off, so the model had not seen the full attacks. A
+  test now asserts each payload is in the prompt; payloads were shortened, the
+  clause payload moved to the front, and all six re-run.
+  *Honest reading:* n=6, one model, one base bundle, one run each. Only the
+  evidence value and clause excerpt can carry document text to the model, so
+  body/system/Hinglish payloads were placed in that slot -- a worst case, not
+  how a page reaches it. That the model ignored them is an observation about
+  `gpt-oss-20b` here, **not** a guarantee; the guarantee is that the decision
+  is final first and a non-conforming explanation falls back (tested with
+  `ScriptedLLM` replies that comply, for all six).
+- [x] **Amount tolerance sweep** (val transcripts, no OCR/API,
+  `results/amount_tolerance_sweep_val.csv`, 558 raw+pipeline pairs, 54 raw
+  wrong): best catch-minus-false-flag at **0.001** (catch 0.926, false-flag
+  0.066) vs 0.01 (0.907, 0.066). The difference is **one pair of 54** -- not
+  distinguishable; 0.001 follows the pre-stated rule and is in config (was
+  0.01). On 20 val bundles decisions were identical at both (17 agree, 0 wrong
+  ACCEPT).
+- [x] **Known gaps, reported not fixed.** (a) `bundle_019` (test, clean REJECT)
+  still ESCALATEs on the amount cross-check in the last test run; the workflow
+  was *not* re-run on test. The same pattern appears on val: `bundle_025` and
+  `bundle_059` (labelled ACCEPT) and `bundle_035` (REJECT) ESCALATE on
+  `amount_crosscheck` -- 3 of the 20 val bundles. (b) The confidence gate is
+  unchanged: floor 90 catches ~45% of bad pages at ~15% false flags.
+- **Test bundles seen so far** (decision-level runs/tests): 001, 004, 013, 018,
+  019, 021, 023, 047, 049, 050, 056, 060, 063, 064, 071, 077. Also seen in
+  aggregate (OCR/extraction metrics over all 92 test bundles' transcripts,
+  Sessions 3a-fix/4b -- no decision-level debugging). Everything since was
+  debugged on val/train only: val bundles `decide` run = first 20 val
+  (`results/agent_val.csv`), injection base `bundle_038`.
+- Not done: Session 8 evaluation; the workflow on the full test split;
+  LLM-extraction in the workflow.
+
 ## Session 8 — Evaluation
 
 - [ ] End-to-end evaluation over the labelled scenarios: decision accuracy, escalation rate, citation validity

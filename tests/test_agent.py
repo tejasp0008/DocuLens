@@ -90,7 +90,7 @@ def test_a_failed_citation_blocks_an_accept(agent, monkeypatch):
 def test_the_trace_records_tool_calls_in_a_fixed_order(agent):
     """Document text cannot choose a tool: the sequence is code, not content."""
     trace = agent.decide("bundle_001").trace
-    assert trace[0] == "run_ocr" and "rule_engine" in trace
+    assert trace[0] in ("run_ocr", "ocr_cache") and "rule_engine" in trace
     assert trace.index("rule_engine") < trace.index("search_policy_rules")
 
 
