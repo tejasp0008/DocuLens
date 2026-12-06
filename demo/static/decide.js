@@ -23,7 +23,7 @@
   };
 
   function show(view) {
-    ["upload", "corpus", "decide"].forEach((v) => {
+    ["upload", "corpus", "decide", "rag", "mcp"].forEach((v) => {
       const section = $("view-" + v), tab = $("tab-" + v);
       if (!section || !tab) return;
       section.hidden = v !== view;
@@ -78,5 +78,52 @@
     out.appendChild(table(["gate", "passed", "detail"], d.gates.map((g) => [g.name, g.passed, g.detail])));
     out.appendChild(el("h3", "Trace (PII-masked)"));
     out.appendChild(el("pre", d.trace.map((e) => JSON.stringify(e)).join("\n")));
+  });
+
+  // ---- Policy search (RAG): the search_policy_rules tool with a retriever switch.
+  $("tab-rag").addEventListener("click", () => show("rag"));
+  $("rag-run").addEventListener("click", async () => {
+    const out = $("rag-out");
+    out.replaceChildren();
+    $("rag-status").textContent = "Searching (the first search loads the embedding model)...";
+    const args = { query: $("rag-query").value, top_k: Number($("rag-k").value), retriever: $("rag-retriever").value };
+    const r = await (await fetch("/api/mcp/call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "search_policy_rules", arguments: args }) })).json();
+    if (r.kind) { $("rag-status").textContent = `${r.kind}: ${r.message}`; return; }
+    $("rag-status").textContent = `retriever: ${r.retriever} | supported: ${r.supported} (${r.support_reason})`;
+    out.appendChild(table(["clause", "score", "text (untrusted corpus text)"], r.clauses.map((c) => [c.clause_id, Number(c.score).toFixed(4), c.text.slice(0, 220)])));
+    out.appendChild(el("p", r.caveat, "hint"));
+  });
+
+  // ---- MCP tools: list the catalogue, call any tool with JSON arguments.
+  const EXAMPLES = {
+    search_policy_rules: { query: "claim filed after policy expiry", top_k: 3 },
+    extract_fields: { doc_type: "invoice", text: "Invoice Number: INV/2025/88035\nInvoice Date: 23/11/2025\n" },
+    validate_claim: { bundle_id: "bundle_038" },
+    run_ocr: { image: { path: "data/clean/doc_002.png" } },
+    classify_document: { image: { path: "data/clean/doc_002.png" } },
+    enhance_image: { image: { path: "data/clean/doc_002.png" }, pipeline: "pipeline_full", return_image: false },
+  };
+  let tools = [];
+  const pick = () => {
+    const tool = tools.find((x) => x.name === $("mcp-tool").value);
+    if (!tool) return;
+    $("mcp-desc").textContent = tool.description;
+    $("mcp-schema").textContent = JSON.stringify(tool.input_schema, null, 2);
+    $("mcp-args").value = JSON.stringify(EXAMPLES[tool.name] || {}, null, 2);
+  };
+  $("tab-mcp").addEventListener("click", async () => {
+    show("mcp");
+    if (tools.length) return;
+    tools = await (await fetch("/api/mcp/tools")).json();
+    tools.forEach((x) => { const o = el("option", x.name); o.value = x.name; $("mcp-tool").appendChild(o); });
+    pick();
+  });
+  $("mcp-tool").addEventListener("change", pick);
+  $("mcp-run").addEventListener("click", async () => {
+    let args;
+    try { args = JSON.parse($("mcp-args").value || "{}"); } catch (e) { $("mcp-out").textContent = "Arguments are not valid JSON: " + e.message; return; }
+    $("mcp-out").textContent = "Calling...";
+    const r = await (await fetch("/api/mcp/call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: $("mcp-tool").value, arguments: args }) })).json();
+    $("mcp-out").textContent = JSON.stringify(r, null, 2);
   });
 })();
