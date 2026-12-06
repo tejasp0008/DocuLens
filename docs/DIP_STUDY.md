@@ -1,0 +1,521 @@
+# The v1 DIP study
+
+Reference for the classical image-processing study (v1, frozen at tag `v1-dip`): test split only, 18 documents x 16 capture conditions = 288 images. `make all` reproduces it. Back to the [README](../README.md).
+
+---
+
+## Headline results
+
+Test split only (18 documents × 16 capture conditions = 288 images, 5 methods,
+1440 OCR calls). Full tables in `results/tables.md`, generated prose in
+`results/REPORT.md`.
+
+| method | mean CER | mean WER |
+|---|---|---|
+| `baseline_raw` (no preprocessing) | 0.0749 | 0.1082 |
+| **`pipeline_full`** | **0.0089** | **0.0898** |
+| `pipeline_clahe` | 0.0090 | 0.0765 |
+| `pipeline_basic` | 0.0796 | 0.1439 |
+| `pipeline_full_otsu` | 0.0984 | 0.2567 |
+
+**Mean CER drops 88%, from 0.0749 to 0.0089.** But the average hides the shape of
+the result, which is the interesting part:
+
+| degradation | baseline | `pipeline_full` | |
+|---|---|---|---|
+| lowlight | 0.3688 | **0.0087** | −97.6% |
+| skew | 0.0183 | **0.0059** | −67.9% |
+| noise | 0.0119 | **0.0080** | −33.1% |
+| blur | **0.0002** | 0.0169 | *worse* |
+| jpeg | **0.0003** | 0.0052 | *worse* |
+| none (clean page) | **0.0003** | 0.0084 | *worse* |
+
+Read honestly, that says:
+
+- **Preprocessing rescues genuinely broken captures.** Under a shadow gradient the
+  raw baseline loses more than a third of all characters (CER 0.37, rising to 0.58
+  at severity 3); adaptive thresholding brings it back to 0.009 — effectively a
+  clean read. Deskew does the same for rotated pages.
+- **Preprocessing costs accuracy on pages that were already fine.** Tesseract reads
+  a clean, blurred or recompressed synthetic page near-perfectly (CER ≈ 0.0002).
+  Binarising it can only lose information, and does: CER rises to 0.008–0.017. The
+  percentages look enormous because the baseline is near zero; in absolute terms it
+  is roughly one extra error per 120 characters.
+- **Global thresholding is the wrong tool here.** `pipeline_full_otsu` is the worst
+  method overall (0.0984) because a single global threshold cannot survive the
+  shadow gradient — it scores 0.4235 on `lowlight`, worse than no preprocessing.
+
+The practical reading: **a document-quality classifier should gate the pipeline**,
+applying it only to pages that need it. That is the first thing `docs/EXTENDING.md`
+describes.
+
+### What the ablation says
+
+Leave-one-stage-out on `pipeline_full` (`results/figures/ablation.png`). Positive
+delta = removing the stage made CER worse, i.e. the stage earns its place.
+
+| removed stage | mean CER | Δ vs full |
+|---|---|---|
+| `adaptive_threshold` | 0.0858 | **+0.0769** |
+| `nlmeans_denoise` | 0.0213 | **+0.0124** |
+| `deskew` | 0.0136 | **+0.0047** |
+| `grayscale` | 0.0089 | +0.0000 |
+| `bilateral_filter` | 0.0078 | −0.0011 |
+| `morphology_open` | 0.0050 | −0.0039 |
+| `median_blur` | 0.0028 | −0.0061 |
+
+Adaptive thresholding does almost all of the work. `grayscale` is a no-op because
+the corpus is already single-channel (it is kept because colour input is the
+realistic case). And **three stages look net-negative**: removing `median_blur`,
+`bilateral_filter` or `morphology_open` each *lowers* test-split CER.
+
+### Why that ablation must not be acted on
+
+The obvious move is to delete those three stages. Doing it would have been a
+mistake, for two separate reasons — and this is the most useful thing the project
+measured.
+
+**First, it would be test-set leakage.** Picking a configuration because it won on
+the split the headline numbers come from invalidates those numbers. So the lean
+variant was defined as `pipeline_lean` in the config, kept out of `eval.methods`,
+and checked on the **train** split instead:
+
+```bash
+python scripts/tune_pipeline.py --pipelines pipeline_full pipeline_lean --docs 10
+```
+
+| method | train-split mean CER |
+|---|---|
+| `pipeline_full` | **0.0085** |
+| `pipeline_lean` (the three stages removed) | 0.0460 |
+| `baseline_raw` | 0.0745 |
+
+`pipeline_lean` is **five times worse**, and the damage is concentrated in one
+cell: σ=40 sensor noise, where it scores **0.7054** against `pipeline_full`'s
+0.0068. The ablation's suggestion was wrong.
+
+**Second, leave-one-out measures marginal contribution, not joint necessity.** The
+denoising stages are partly redundant with each other: with non-local means,
+median and bilateral filtering all present, removing any *single* one changes
+little, so each looks droppable. Remove all three and heavy noise survives into the
+binarisation step and destroys the page. A leave-one-out table can never show that,
+because it never tests the combination.
+
+The stages stay. The honest summary is that `median_blur`, `bilateral_filter` and
+`morphology_open` cost a little accuracy on easy pages and are load-bearing on hard
+ones.
+
+---
+
+## OCR engines
+
+`OCREngine` carries two reading methods:
+
+```python
+engine.read(image)            -> str          # the v1 interface, unchanged
+engine.read_detailed(image)   -> OCRResult    # text + per-entry boxes + confidence
+```
+
+`OCRResult` is a Pydantic model: the transcript, `mean_confidence` on 0-100,
+`words` with `(left, top, width, height)` and a confidence each, plus `engine`,
+`engine_version` and `granularity`.
+
+Three details that are deliberate rather than incidental:
+
+- **`read` is a thin wrapper that passes `include_words=False`.** For Tesseract
+  the transcript comes from `image_to_string` and the geometry from a second
+  `image_to_data` pass, so always collecting words would double the cost of
+  every v1 call for data it discards.
+- **The transcript is never rebuilt from the word boxes.** Tesseract's layout
+  analysis puts line breaks into the string form that the word table cannot
+  reproduce, and every CER number in `results/` was computed against the string
+  form. Deriving text from boxes would silently change every historical result.
+- **`mean_confidence` is `None`, not `0.0`, when nothing was measured.** "Not
+  measured" and "measured, and terrible" are different claims, and the agent's
+  unreadable-document rule has to tell them apart.
+
+### Comparing engines
+
+```bash
+pip install -e '.[ml]'          # adds PaddleOCR; the core install stays light
+doculens eval-ocr --probe       # time 5 images per method, project the job, exit
+doculens eval-ocr               # whole test split (slow, see below)
+doculens eval-ocr --docs 6 --label subset_6docs   # a labelled subset
+```
+
+This runs every installed engine against raw and preprocessed input — the 2x2
+that `docs/EXTENDING.md` has been predicting since v1 — and writes
+`results/ocr_long.csv` in the same long format as `results_long.csv`, plus
+`results/ocr_summary.csv` and `results/ocr_confidence.csv`. They are separate
+files on purpose: `results_long.csv` is a committed artefact that `make all`
+must reproduce byte for byte, and appending another engine's rows would make
+that claim untestable.
+
+**Measure before you run.** `--probe N` times N real full-size images per
+method, prints seconds per call with CPU and peak memory, and projects the
+selected scope from the real number of OCR calls. Nothing is ever resized to go
+faster — a CER measured on a shrunken page is a CER for a job nobody runs.
+
+**PaddleOCR is slow here.** About 3.6 s per page against Tesseract's 0.8 s on
+an idle Apple M5, and it already saturates every core, so thread parallelism
+buys nothing — measured, not assumed. The whole test split is 288 images × 4
+methods = 1152 OCR calls, projected at 43 min by the probe.
+
+Those per-page figures come from an idle machine and are the ones to quote. The
+`ocr_ms` column in `results/ocr_long.csv` is **not** an engine benchmark: the
+committed run measured 1.9–3.0× those rates and the cause is still open, so the
+column records what this machine did during that window and nothing more. The
+quality columns are unaffected and provably so — all 576 Tesseract cells
+reproduce v1 bit for bit. See `docs/DESIGN_DECISIONS.md` for the evidence and the eight
+hypotheses ruled out.
+
+### What the comparison found
+
+4 methods × 18 test-split documents × 16 capture conditions = 1152 OCR calls,
+all completed, measured on `data.reference_date: 2026-11-10`:
+
+| method | engine | CER | WER | field acc | conf |
+| --- | --- | --- | --- | --- | --- |
+| `tesseract_pipeline_full` | tesseract 5.5.4 | **0.0089** | 0.0898 | 0.7672 | 93.0 |
+| `tesseract_raw` | tesseract 5.5.4 | 0.0749 | 0.1082 | **0.8790** | 92.4 |
+| `paddleocr_raw` | paddleocr 2.10.0 | 0.1704 | 0.2695 | 0.8480 | 98.5 |
+| `paddleocr_pipeline_full` | paddleocr 2.10.0 | 0.2259 | 0.3068 | 0.7480 | 97.6 |
+
+Three findings worth more than the ranking:
+
+1. **Swapping the engine is not a drop-in.** The DIP pipeline was tuned for
+   Tesseract in v1; applied to PaddleOCR it *costs* 5.5 CER points.
+2. **OCR confidence cannot carry an escalation rule on its own.** On
+   `pipeline_full` it spans 6 points across all 16 conditions with Spearman
+   rho −0.09 against CER. Only raw Tesseract both moves (15 points) and tracks
+   (−0.86).
+3. **The pipeline erases decimal points.** `20,248.89` is read as
+   `20,248 89`; only 32.5% of 1104 ground-truth amounts survive it, against
+   92.0% raw. CER barely registers one character in eight, which is why 1440
+   v1 calls never caught it, and why field accuracy is reported next to CER
+   here. Full numbers in `docs/DESIGN_DECISIONS.md`.
+
+**The run is resumable, because at that length it has to be.** Every call is
+appended to a checkpoint under `outputs/ocr_eval/` the moment it is computed,
+and a restart skips what is already recorded:
+
+| flag | what it does |
+| --- | --- |
+| `--limit N` | at most N images, after `--docs` and `--conditions` |
+| `--conditions none blur:1 blur:3` | pick capture conditions, by name or `name:level` |
+| `--timeout S` | per-call budget; a call that overruns is recorded as `timeout`, not dropped |
+| `--label NAME` | write `ocr_long__NAME.csv` and keep a separate checkpoint, so a subset never overwrites the full comparison |
+| `--no-resume` | discard the checkpoint and start over |
+
+The checkpoint key includes the engine **version**, so upgrading an engine
+re-runs its rows instead of leaving two engines' numbers in one table. A call
+that times out or fails is written as a row with a `status` and no metrics —
+never silently dropped, which would shrink the sample and move every mean in
+the table without saying so.
+
+**Transcripts are stored, and metrics can be recomputed without re-reading a
+page.** Every call appends its raw text and mean confidence to
+`outputs/ocr_eval/<label>.transcripts.jsonl`, keyed by
+`(doc_id, degradation, level, method, engine)`. JSONL because a transcript
+contains newlines, commas and quotes:
+
+```bash
+doculens eval-ocr --rescore     # recompute CER/WER/field accuracy, call no engine
+```
+
+`--rescore` reads the stored transcripts, re-scores them against the references
+currently on disk, rewrites the checkpoint with the corrected metrics, and
+reports how many cells moved. Timings are carried over from the original run
+and left `NaN` where there are none — a rescore does no OCR, so it has no
+runtime of its own to report. Rescore and resume compose: correct the ground
+truth, rescore what finished, and the next run only does what is left.
+
+This is not hypothetical. When the generator's wall-clock defect was fixed, 247
+completed OCR calls had to be thrown away because their CER had been computed
+against a reference describing a different document and the text the engines
+read had not been kept. v1's runner had always stored its transcripts to
+`results/predictions.csv`, which is the only reason that defect could be
+diagnosed at all.
+
+Alongside CER and WER, the comparison reports **field accuracy**: of the
+ground-truth field values printed on the page, how many survive into the
+transcript. It is not extraction accuracy — there is no extractor yet — but it
+is the upper bound on one, and a fairer engine comparison than CER alone, which
+counts every character equally when a claim actually stands or falls on a
+handful of identifiers.
+
+---
+
+## Dataset
+
+Real claim documents cannot be published with a course report, and scanned
+documents have no exact ground truth. DocuLens therefore renders its own corpus,
+which is what makes CER and WER meaningful rather than approximate.
+
+**60 documents**, two layouts, alternating:
+
+- **`claim_form`** — motor insurance claim form: policy and claim numbers, insured
+  person, address, vehicle details, loss details, declaration.
+- **`invoice`** — garage tax invoice: invoice number, GSTIN, customer, vehicle,
+  labour/parts charges, CGST/SGST, total, terms.
+
+Content comes from Faker's `en_IN` provider plus project-specific generators for
+Indian formats: vehicle registrations (`MH 12 AB 3456`), policy numbers
+(`POL-MH-2023-004821`), claim numbers (`CLM/2024/0481234`), GSTINs, and rupee
+amounts with Indian digit grouping (`INR 1,23,456.50`). Invoice arithmetic is
+internally consistent: subtotal = labour + parts, CGST = SGST = 9%, total = sum.
+
+Each document is written three ways:
+
+| File | Contents |
+|---|---|
+| `data/clean/doc_NNN.png` | 1240×1754 rendered page |
+| `data/clean/doc_NNN.txt` | **exact** rendered text — the ground truth |
+| `data/clean/doc_NNN.json` | structured `{field: value}` — supervision for future extraction work |
+
+### Splits
+
+Recorded in `data/manifest_clean.csv` **before any tuning**: 50% train (30 docs),
+20% val (12), 30% test (18). **Every reported number uses the test split only.**
+Pipeline parameters were chosen on the train split with
+[`scripts/tune_pipeline.py`](../scripts/tune_pipeline.py), which is kept in the
+repository so the tuning is auditable.
+
+### Degradations
+
+Five degradations × three severity levels, plus the undegraded `none` condition —
+**16 conditions per document, 960 corpus images**. Files are named
+`doc_001__blur__2.png` and indexed in `data/manifest_degraded.csv`.
+
+| Degradation | Simulates | Level 1 | Level 2 | Level 3 |
+|---|---|---|---|---|
+| `blur` | defocused phone photo | Gaussian k=3 | k=5 | k=7 |
+| `noise` | low-light sensor noise | σ=10 | σ=25 | σ=40 |
+| `skew` | page fed in crooked | 2° | 5° | 8° |
+| `lowlight` | desk-lamp shadow gradient | gain 0.75→1.0 | 0.55→1.0 | 0.40→1.0 |
+| `jpeg` | forwarded over chat apps | quality 60 | 30 | 10 |
+
+Each is seeded from `(global seed, doc id, degradation, level)`, so a file is
+reproducible regardless of the order anything runs in.
+
+### Which dataset version a number belongs to
+
+**Every number in this README and in `results/` was computed against the corpus
+generated at `data.reference_date: 2026-11-10`.** That date is pinned in
+`configs/default.yaml` and is part of the dataset's identity: change it and you
+have a different corpus, so every CER, WER, field-accuracy and classifier
+figure below becomes a number about data you no longer have.
+
+This matters because it was once not true. Until the generator clock pin the generator
+resolved Faker's relative dates against `date.today()`, so the corpus — and
+every metric derived from it — drifted daily, and `data/clean` on disk spent
+several working stages inconsistent with the `data/degraded` images beside it. The pin
+is verified rather than asserted: regenerating at 2026-11-10 reproduces all 75
+sampled degraded images byte-for-byte by SHA-256 and all 1440 committed v1
+CER/WER rows to 1e-9. `tests/test_integrity.py` and
+`tests/test_generator_clock.py` hold both properties, and `doculens check-data`
+fails loudly if the corpus on disk stops matching `data/hashes.csv`.
+
+| result file | dataset | engine / model |
+|---|---|---|
+| `results/results_long.csv`, `summary_*.csv`, `ablation*.csv`, `REPORT.md`, `tables.md` | `reference_date` 2026-11-10 | Tesseract 5.5.4 |
+| `results/classifier_long.csv` (`baseline_layout` rows) | `reference_date` 2026-11-10 | scikit-learn logistic regression, refitted on this corpus |
+| `results/classifier_long.csv` (`cnn_resnet18` rows) | evaluated on `reference_date` 2026-11-10, **trained on the superseded corpus** | timm ResNet-18; see `results/STALE.md` |
+| `results/ocr_long.csv`, `ocr_summary.csv`, `ocr_confidence.csv` | `reference_date` 2026-11-10 | Tesseract 5.5.4 + PaddleOCR 2.10.0 |
+| `results/*__stale_drifted_refs*` | mixed-date corpus, superseded | kept for provenance, **never quote these** |
+
+---
+
+## Method
+
+### Pipelines
+
+A pipeline is an **ordered list of stages in YAML** — never hard-coded. Compared
+methods:
+
+| Method | Stages |
+|---|---|
+| `baseline_raw` | *(none — Tesseract on the raw image)* |
+| `pipeline_basic` | grayscale → median blur → Otsu threshold |
+| `pipeline_full` | grayscale → non-local means → median blur → bilateral filter → deskew → adaptive threshold → morphological opening |
+| `pipeline_full_otsu` | as `pipeline_full` but global Otsu instead of adaptive |
+| `pipeline_clahe` | as `pipeline_full` but with CLAHE added after denoising |
+
+Available stages: `grayscale`, `clahe`, `median_blur`, `bilateral_filter`,
+`nlmeans_denoise`, `otsu_threshold`, `adaptive_threshold`, `deskew`,
+`morphology_open`, `perspective_correct`.
+
+Two stages are there because the train-split sweep
+([`scripts/tune_pipeline.py`](../scripts/tune_pipeline.py)) said so, and one famous
+stage is absent for the same reason:
+
+- **`nlmeans_denoise` is in**, because median and bilateral filtering alone could not
+  cope with σ=40 sensor noise — the pipeline was *worse* than the raw baseline there
+  until non-local means was added.
+- **`clahe` is out.** CLAHE was in the first draft of the pipeline to handle the
+  shadow gradient. On the train split it turned out to *amplify sensor noise* badly
+  enough to break the binarisation that follows it — mean CER on σ=25 noise went
+  from 0.008 to 0.77 — while adaptive thresholding already removed the gradient on
+  its own. Once non-local means denoising was added in front of it, CLAHE stopped
+  being harmful but still added nothing, so it is out of `pipeline_full` and kept as
+  the separate `pipeline_clahe` method, measured rather than quietly dropped.
+- **`median_blur` uses ksize 3, not 5.** A 5-pixel median erases thin glyph strokes
+  at this resolution; the sweep showed it roughly five times worse than ksize 3.
+
+Two notes on stages that are easy to get wrong:
+
+- **`deskew`** estimates the angle from `cv2.minAreaRect` over the inverted
+  foreground. OpenCV changed that function's angle range at 4.5, so the raw angle
+  is folded into `[-45°, 45°]`, which is correct under either convention; an
+  estimate larger than `max_abs_angle_deg` is discarded rather than applied. A unit
+  test rotates a synthetic page by ±2/5/8° and asserts it comes back level within
+  0.5°.
+- **`morphology_open`** operates on the *inverted* image by default, because these
+  pages are dark text on light paper. Opening the un-inverted image would act on
+  the paper, not the glyphs.
+
+### Metrics
+
+CER and WER are edit-distance ratios computed with `jiwer`, after **the same
+normalisation is applied to both the ground truth and the OCR output**:
+
+| Step | Default | Effect |
+|---|---|---|
+| lowercase | on | case differences are not counted as errors |
+| collapse whitespace | on | every run of spaces/newlines becomes one space |
+| strip | on | leading/trailing whitespace ignored |
+| remove punctuation | **off** | punctuation errors *are* counted |
+
+Collapsing whitespace is what lets the two-column rendering `Label:        value`
+be scored against the ground-truth line `Label: value`. All four steps are config
+switches under `eval.normalisation`.
+
+Conventions worth stating because they affect the numbers:
+
+- Identical strings score **0.0**; an empty reference against a non-empty
+  hypothesis scores **1.0**.
+- **CER is not capped at 1.0.** An engine that hallucinates text across a noisy
+  blank region produces more characters than the reference, and that is reported
+  as-is rather than clipped — clipping would hide exactly the failure mode worth
+  reporting.
+
+OCR runs as `tesseract --oem 3 --psm 6` (`--psm 6` = "assume a single uniform block
+of text"), configured under `ocr.tesseract`.
+
+---
+
+## Where the outputs go
+
+```
+data/
+  clean/          doc_NNN.png | .txt (ground truth) | .json (fields)
+  degraded/       doc_NNN__<degradation>__<level>.png
+  manifest_clean.csv, manifest_degraded.csv
+outputs/
+  stages/<doc>/   00_input.png, 01_grayscale.png, ... (per-stage images)
+results/
+  results_long.csv            tidy: doc_id, degradation, level, method, cer, wer, runtime_ms
+  predictions.csv             every OCR transcript
+  summary_by_degradation.csv, summary_by_level.csv, summary_overall.csv
+  ablation.csv, ablation_long.csv
+  tables.md                   every table as markdown, ready to paste
+  REPORT.md                   the report skeleton filled with real numbers
+  figures/                    charts, stage montages, block diagram (200 dpi)
+  failures/                   worst-6 side-by-side figures + failures.csv
+paper/
+  paper.html                  the write-up source (IEEE two-column CSS)
+  DocuLens_IEEE.pdf           the four-page PDF
+  figures/                    figures built for the paper by scripts/make_paper_figure.py
+```
+
+`data/` and `outputs/` are gitignored; `make all` regenerates them. `results/` and
+`paper/` are tracked so the numbers and the write-up can be read without a full re-run.
+
+---
+
+## The four-page write-up
+
+A four-page IEEE conference-format paper covering the problem statement, state of the
+art, methodology with flowchart and pseudocode, implementation, dataset, novelty,
+results and references:
+
+```bash
+make paper          # -> paper/DocuLens_IEEE.pdf
+```
+
+Every number in it is read from `results/`, never typed in. The build does two things:
+`scripts/make_paper_figure.py` draws the figures the paper needs at print size &mdash;
+including the mechanism figure that shows why a global threshold destroys a shadowed
+page while a local one recovers it &mdash; and headless Chrome renders
+`paper/paper.html` to PDF. Chrome is the only extra requirement; set `CHROME=` to point
+at another install, or open `paper/paper.html` in any browser and print to PDF.
+
+The title and author block live at the top of `paper/paper.html`; edit them there and
+re-run `make paper`.
+
+---
+
+## Demo: the v1 tabs
+
+The demo's *Upload images* and *Controlled corpus* tabs exercise this study (run `make demo`).
+
+### Upload images (default tab)
+
+Drop in one or more document images, choose a pipeline and press **Run full
+pipeline**. Each file is processed in about 1.3 s and its row appears as it
+finishes, so a batch fills in live. The result is:
+
+- **A results table** — one row per file with baseline CER, pipeline CER, the
+  signed delta, baseline and pipeline OCR confidence, words read, preprocessing
+  time and a green/red verdict, plus a mean row across the batch. **Download
+  results CSV** saves exactly those numbers.
+- **A per-file breakdown** — click any row (or the file's heading) to open its
+  scoreboard, its full stage filmstrip and its three transcripts.
+
+Two kinds of metric appear there, and the distinction matters:
+
+| | needs ground truth | what it measures |
+| --- | --- | --- |
+| **CER / WER** | yes | edit distance to the exact reference text |
+| **OCR confidence** | no | how sure Tesseract is, *not* how right it is |
+
+A file whose name follows the corpus convention — `doc_002.png` or
+`doc_002__lowlight__3.png` — is recognised as a page this project generated, so
+its reference text is loaded from disk and CER is exact. Any other image is
+marked `no ground truth`, its CER columns show `—`, and only confidence, word
+count and the stage images describe it. Confidence is never used to choose a
+pipeline or quoted as a stand-in for CER: a confidently misread word scores
+high.
+
+For a live demonstration with real numbers, upload straight out of
+`data/degraded/` (for example `doc_002__lowlight__3.png`,
+`doc_008__skew__2.png`, `doc_018__blur__3.png`): the names match, so every row is
+scored, and `doc_018__blur__3.png` is one of the six worst cases in
+`results/REPORT.md` — a useful thing to be the one to point out.
+
+### Controlled corpus
+
+Pick a generated document, a degradation and a severity, choose a pipeline and
+hit **Run**. This is the measured path — the degradation is applied with the same
+seeded RNG the corpus used, so the CER shown for, say, `doc_002` / lowlight / 3
+is the same number that image contributes to `results/results_long.csv`. It shows:
+
+- **The scoreboard** — raw-baseline CER/WER beside the pipeline's, with the verdict
+  coloured green or red. This is the whole project in one glance, and it will
+  honestly go red on a clean page.
+- **The stage filmstrip** — every intermediate image, labelled with the stage name
+  and its parameters. Click any frame to enlarge it full-screen (Esc to close);
+  this is the best way to show the shadow gradient surviving to `deskew` and
+  disappearing at `adaptive_threshold`.
+- **Three transcripts** — ground truth, baseline OCR and pipeline OCR, normalised
+  exactly as the metrics see them, so the specific character confusions are
+  readable.
+
+The demo is a **presentation harness, not part of the graded pipeline**: it lives
+in `demo/`, adds no image-processing logic, and calls the same registry, `Pipeline`,
+`OCREngine` and `metrics.score` the evaluation uses. That it can be this thin is
+the architectural point — those functions take plain images and return plain
+values, which is also what the future MCP tool layer needs.
+
+Flask is the only extra dependency and is deliberately kept out of
+`requirements.txt`, so `make all` never needs it.

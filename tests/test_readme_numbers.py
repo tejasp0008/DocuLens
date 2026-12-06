@@ -37,7 +37,9 @@ def readme() -> str:
     """The README's text."""
     if not README.is_file():
         pytest.skip("README.md is absent")
-    return README.read_text(encoding="utf-8")
+    # The README is the entry point; the detailed sections it summarises live in docs/.
+    detail = [PROJECT_ROOT / "docs" / "WORKFLOW.md", PROJECT_ROOT / "docs" / "DIP_STUDY.md"]
+    return "\n".join(p.read_text(encoding="utf-8") for p in [README, *detail] if p.is_file())
 
 
 @pytest.fixture(scope="module")

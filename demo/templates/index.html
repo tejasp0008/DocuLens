@@ -19,6 +19,8 @@
   <button class="tab active" id="tab-upload" role="tab" aria-selected="true">Upload images</button>
   <button class="tab" id="tab-corpus" role="tab" aria-selected="false">Controlled corpus</button>
   <button class="tab" id="tab-decide" role="tab" aria-selected="false">Claim decision</button>
+  <button class="tab" id="tab-rag" role="tab" aria-selected="false">Policy search (RAG)</button>
+  <button class="tab" id="tab-mcp" role="tab" aria-selected="false">MCP tools</button>
 </nav>
 
 <main>
@@ -161,6 +163,30 @@
   </section>
   <p id="decide-status" class="status" role="status"></p>
   <div id="decide-out"></div>
+</section>
+
+<section id="view-rag" hidden>
+  <section class="controls" aria-label="Policy search">
+    <label>Query <input id="rag-query" size="60" value="repair invoice dated before the policy start date"></label>
+    <label>Retriever <select id="rag-retriever"><option>hybrid</option><option>bm25</option><option>dense</option></select></label>
+    <label>Top k <input id="rag-k" type="number" min="1" max="20" value="5" style="width:4em"></label>
+    <button id="rag-run" class="run">Search</button>
+  </section>
+  <p id="rag-status" class="status" role="status"></p>
+  <div id="rag-out"></div>
+</section>
+
+<section id="view-mcp" hidden>
+  <section class="controls" aria-label="MCP tools">
+    <label>Tool <select id="mcp-tool"></select></label>
+    <button id="mcp-run" class="run">Call tool</button>
+    <span class="hint">The same six tools <code>doculens serve-mcp</code> exposes, called in-process.</span>
+  </section>
+  <p id="mcp-desc" class="hint"></p>
+  <label>Arguments (JSON) <br><textarea id="mcp-args" rows="8" cols="90"></textarea></label>
+  <details><summary>Input schema</summary><pre id="mcp-schema"></pre></details>
+  <h3>Result</h3>
+  <pre id="mcp-out"></pre>
 </section>
 
 <script src="/static/app.js"></script>

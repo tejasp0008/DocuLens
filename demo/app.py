@@ -477,6 +477,31 @@ def decide(bundle_id: str) -> Any:
     )
 
 
+@app.get("/api/mcp/tools")
+def mcp_tools() -> Any:
+    """List the six MCP tools with their input schemas (the same catalogue the server exposes)."""
+    return jsonify(
+        [
+            {"name": s.name, "description": s.description, "input_schema": s.input_schema}
+            for s in _workflow().tools.list_tools()
+        ]
+    )
+
+
+@app.post("/api/mcp/call")
+def mcp_call() -> Any:
+    """Call one tool through the same service the MCP server wraps.
+
+    Errors come back as typed results, exactly as over MCP. Image paths are confined to the
+    repository root by the service.
+    """
+    payload = request.get_json(silent=True) or {}
+    name, arguments = payload.get("name", ""), payload.get("arguments") or {}
+    if not isinstance(arguments, dict):
+        return jsonify({"error": "arguments must be an object"}), 400
+    return jsonify(_workflow().tools.call_tool(str(name), arguments))
+
+
 def main() -> int:
     """Parse arguments, check prerequisites and start the server.
 
