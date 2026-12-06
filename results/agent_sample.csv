@@ -1,0 +1,17 @@
+bundle_id,split,expected,decision,rule_ids,failed_gates,min_raw_confidence,amount_tolerance
+bundle_001,test,ACCEPT,ACCEPT,,,90.0,0.01
+bundle_004,test,REJECT,ESCALATE,,required_fields:bundle_004_d1;required_fields:bundle_004_d2,90.0,0.01
+bundle_013,test,ESCALATE,ESCALATE,KYC-004,,90.0,0.01
+bundle_018,test,ESCALATE,ESCALATE,POL-021,,90.0,0.01
+bundle_019,test,REJECT,ESCALATE,POL-008,amount_crosscheck:bundle_019_d2,90.0,0.01
+bundle_021,test,ESCALATE,ESCALATE,KYC-004;KYC-012,amount_crosscheck:bundle_021_d1;ocr_confidence:bundle_021_d1;amount_crosscheck:bundle_021_d2;ocr_confidence:bundle_021_d2;ocr_confidence:bundle_021_d3,90.0,0.01
+bundle_023,test,ESCALATE,ESCALATE,POL-029,,90.0,0.01
+bundle_047,test,ESCALATE,ESCALATE,KYC-012,ocr_confidence:bundle_047_d1;ocr_confidence:bundle_047_d2,90.0,0.01
+bundle_049,test,ACCEPT,ESCALATE,KYC-012,required_fields:bundle_049_d1;amount_crosscheck:bundle_049_d1;ocr_confidence:bundle_049_d1;amount_crosscheck:bundle_049_d2;ocr_confidence:bundle_049_d2;ocr_confidence:bundle_049_d3,90.0,0.01
+bundle_050,test,ESCALATE,ESCALATE,KYC-012;POL-021,amount_crosscheck:bundle_050_d1;ocr_confidence:bundle_050_d1;ocr_confidence:bundle_050_d2,90.0,0.01
+bundle_056,test,ESCALATE,ESCALATE,KYC-012,ocr_confidence:bundle_056_d1;ocr_confidence:bundle_056_d2,90.0,0.01
+bundle_060,test,ACCEPT,ACCEPT,,,90.0,0.01
+bundle_063,test,ESCALATE,ESCALATE,KYC-012,ocr_confidence:bundle_063_d1;ocr_confidence:bundle_063_d2,90.0,0.01
+bundle_064,test,REJECT,REJECT,POL-008;POL-011,,90.0,0.01
+bundle_071,test,ESCALATE,ESCALATE,KYC-012;POL-029,ocr_confidence:bundle_071_d1;ocr_confidence:bundle_071_d2,90.0,0.01
+bundle_077,test,ESCALATE,ESCALATE,KYC-004,,90.0,0.01

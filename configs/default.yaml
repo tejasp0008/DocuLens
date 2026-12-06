@@ -16,6 +16,17 @@ data:
   n_docs: 60
   locale: en_IN
   doc_types: [claim_form, invoice]
+  # The date every relative date in the generator resolves against. Before this
+  # existed the generator used Faker's "today", so the corpus -- and every CER
+  # computed from it -- changed with the wall clock. See PLAN.md, Session 3c.
+  #
+  # 2026-11-10 is not an arbitrary anchor: it is the day the submitted v1
+  # dataset was generated, and it is the ONLY date in a 66-day scan that
+  # reproduces it. Verified, not assumed -- 75/75 degraded images match
+  # SHA-256 byte-for-byte and all 1440 committed v1 CER/WER rows reproduce to
+  # 1e-9. Changing this value regenerates a different corpus and invalidates
+  # every committed number in results/.
+  reference_date: 2026-11-10
   canvas:
     width: 1240
     height: 1754
@@ -85,6 +96,270 @@ degradations:
 #     thresholding already handles the shadow gradient CLAHE was meant to fix. It is
 #     therefore NOT in pipeline_full; `pipeline_clahe` below keeps it so the cost
 #     stays visible in the results rather than being quietly dropped.
+# ---------------------------------------------------------------- v2: bundles
+# Labelled claim bundles for the decision engine. Independent of the v1 corpus
+# above: `data.doc_types` is untouched, so `make all` still reproduces v1.
+bundles:
+  # Bundles are assigned round-robin over the scenario registry, so the 16
+  # scenarios stay equally represented at any count; a count not divisible by
+  # 16 gives the remainder to the scenarios declared first.
+  n_bundles: 300
+  # Fraction of bundles whose pages are degraded, using the same degradation
+  # registry as v1. One degradation per bundle: one bundle is one capture.
+  degraded_share: 0.4
+  split: {train: 0.5, val: 0.2, test: 0.3}
+  # All bundle dates are anchored here rather than to today, so regenerating
+  # the corpus later never changes a label.
+  reference_date: 2026-01-01
+
+# ------------------------------------------------------------- v2: classifier
+# Document-layout classifier. Its corpus is generated separately and balanced
+# across all five layouts: `data.doc_types` above holds only the two v1
+# evaluates, and the bundles hold four, unbalanced, with no repair estimates.
+classifier:
+  model: baseline          # baseline | cnn
+  data:
+    per_class: 24
+    split: {train: 0.5, val: 0.2, test: 0.3}
+    dir: data/classify
+  baseline:
+    c: 1.0
+  cnn:
+    arch: resnet18
+    image_size: 224
+    # 12 selected on the validation split: 6 epochs left the model
+    # undertrained (val 0.80), 12 and 20 both reached val 1.00, so the cheaper
+    # one wins. Never selected on test.
+    epochs: 12
+    batch_size: 16
+    lr: 0.0003
+    device: auto           # auto | cpu | mps | cuda
+    # Share of training pages given a random degradation each epoch, drawn
+    # from the same registry the evaluation uses.
+    augment_share: 0.7
+
+# -------------------------------------------------------------------- v2: rag
+# Clause retrieval. Chunking is fixed at one clause per chunk and is not
+# configurable: the corpus is 52 self-contained provisions averaging 232
+# characters, so splitting one would produce fragments less retrievable than
+# the whole and would break the citation the agent has to emit. See PLAN.md.
+rag:
+  # sentence_transformers is the shipped default and the only arm whose
+  # numbers should be read as dense retrieval. tfidf is TF-IDF reduced by
+  # truncated SVD -- classical latent semantic indexing, deterministic, no
+  # download -- and is what every test uses so the suite stays offline.
+  embedder: sentence_transformers
+  # 384 dimensions, about 915 MB on disk once cached. Needs the ml extra.
+  model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  batch_size: 32
+  # Latent dimensions for the tfidf fallback. Capped at fit time to
+  # min(dims, n_terms - 1, n_docs - 1), which for this corpus means 51.
+  svd_dims: 128
+  # numpy is exact brute force and, for 52 vectors, both faster and more
+  # correct than an approximate index. faiss is selectable to prove the
+  # Protocol works against a real vector database.
+  store: numpy
+  retriever: hybrid          # bm25 | dense | hybrid
+  top_k: 5
+  fusion:
+    # Reciprocal rank fusion: scale-free, so BM25's unbounded sums and
+    # cosine's [-1, 1] never have to be normalised onto a common scale.
+    # Tuned on the 58 DEV queries only, 36 grid points, maximising recall@5.
+    # The paper's default rrf_k of 60 was poor here: with 52 documents and a
+    # candidate depth of 20, k=60 makes the gap between rank 1 and rank 20
+    # (1/61 vs 1/80) smaller than the bonus for appearing in both lists, so a
+    # clause ranked 1st by dense alone lost to one ranked 15th by both. k=10
+    # restores rank sensitivity. The weights say the same thing the per-arm
+    # numbers do: dense carries this corpus and lexical matching is the
+    # junior partner. See PLAN.md.
+    rrf_k: 10.0
+    candidates: 20
+    bm25_weight: 0.5
+    dense_weight: 1.5
+  bm25:
+    # Standard Okapi values, exposed but deliberately NOT tuned: with 52
+    # documents, fitting two more parameters on ~100 queries would fit the
+    # eval set rather than improve retrieval.
+    k1: 1.5
+    b: 0.75
+  # Does retrieval actually support an answer, or did it just return the
+  # nearest of 52 clauses? Session 7's "no supporting rule found" ESCALATE
+  # uses this. The fused hybrid score cannot answer it -- it spans only
+  # 0.1364 to 0.1818 across answerable and out-of-corpus queries alike -- so
+  # the gate reads the underlying signals. Both thresholds were chosen on the
+  # dev half of a 30-query out-of-corpus set and are tuned for safety: a
+  # missed support costs an unnecessary escalation, a false support lets a
+  # decision proceed on no evidence. It misses about a third of answerable
+  # queries, and PLAN.md records that honestly.
+  support:
+    enabled: true
+    min_dense_similarity: 0.45
+    min_bm25_terms: 2
+  # Off by default. A cross-encoder is one forward pass per candidate, and
+  # this evaluation has not shown the fused ordering to be the weak link.
+  rerank: false
+  rerank_model: cross-encoder/ms-marco-MiniLM-L-6-v2
+
+# ------------------------------------------------------------------ v2: agent
+# Deterministic intake agent. Raw Tesseract is the primary read (PLAN.md 4b);
+# the pipeline read is the fallback and the amount cross-check.
+agent:
+  # Calibrated on the VAL split, checked on test (PLAN.md Session 7). 55 -- the
+  # rule engine's own floor -- flags 0.000 of pages with raw CER > 10%, because
+  # raw Tesseract reports ~89 even on a lowlight-3 page it reads as empty. 90
+  # flags 46% of them at a 15% false-flag rate on val and 44% / 15% on test.
+  # A weak signal; the required-field and amount gates are the real backstop.
+  min_raw_confidence: 90.0
+  amount_tolerance: 0.01     # relative; 93% of Tesseract amounts land inside 1%
+
+# ------------------------------------------------------------- v2: extraction
+# Field extraction runs on the OCR transcripts stored by `eval-ocr`, so an
+# extraction evaluation re-runs no OCR at all.
+#
+# `rules` is the default because it is deterministic, free and reproducible:
+# the full-test-set numbers come from it. The `llm` extractor is evaluated on a
+# labelled sample beside it, never as a replacement.
+extraction:
+  extractor: rules               # rules | llm
+  # Which stored transcript to read, named by its eval-ocr method. Note this is
+  # the pipeline_full transcript by default to match v1's headline method --
+  # but see PLAN.md: pipeline_full destroys decimal points, so for amount
+  # fields tesseract_raw is measurably better input.
+  ocr_source: tesseract_pipeline_full
+  # strict constrains field keys to the known set for the document type; loose
+  # lets the model name its own. Both are kept so the effect of constraining
+  # can be measured rather than assumed.
+  schema_mode: strict
+  llm:
+    # A sample, never the test set. Every table says so.
+    sample_size: 30
+    screening_models: [openai/gpt-oss-20b, openai/gpt-oss-120b]
+    screening_calls: 10
+    # Measured, not guessed: a 24-field invoice needs about 290 completion
+    # tokens at reasoning_effort low and a 26-field claim form more, on top of
+    # the reasoning the gpt-oss family spends before emitting anything. At
+    # llm.max_tokens (512) the provider returns a flat HTTP 400 "Failed to
+    # generate JSON" rather than a length error, so this is set with room.
+    max_tokens: 2048
+
+# -------------------------------------------------------------------- v2: llm
+# The default provider is `mock`: deterministic, offline, no API key. The whole
+# test suite and every reproducible run uses it, so a clone with no key works.
+#
+# Limits below are the Groq free plan's published ceilings. They are enforced
+# inside the client, not merely documented: the daily counters persist to
+# `limits.state_path`, so a script relaunched in a loop cannot reset its own
+# budget. Exceeding a daily ceiling raises rather than warning.
+llm:
+  provider: mock
+  model: mock-1
+  temperature: 0.0
+  max_tokens: 512
+  timeout_s: 60
+  # json_schema (provider validates) | json_object (JSON guaranteed, shape not)
+  # | prompt (nothing guaranteed). Output is validated locally either way; this
+  # only reduces how often the corrective retry is needed.
+  #
+  # Measured 2026-12-02 against openai/gpt-oss-20b on Groq:
+  #   json_schema  -> HTTP 400. Not because the model lacks support: Groq's
+  #                   strict mode requires `additionalProperties: false` on
+  #                   every object, and Pydantic's model_json_schema() does not
+  #                   emit it. Sending a schema through unchanged fails.
+  #   json_object  -> 200, reply validated, 370 tokens.
+  # So json_object is the shipped default: it is what works with this client as
+  # it stands. json_schema becomes usable once the client post-processes the
+  # schema (it then returned 200 and validated in 325 tokens against 370, which
+  # is roughly 10 to 15 percent fewer -- but that is one call per mode on one
+  # prompt, n=1, to be re-measured in Session 4). See PLAN.md.
+  structured_mode: json_object
+  # Reasoning budget for the gpt-oss family, which spends completion tokens
+  # thinking before emitting content. Set low deliberately: at 8,000 tokens per
+  # minute the reasoning overhead, not the request count, is what limits how
+  # many documents an evaluation can process. Sent only when non-null; the mock
+  # ignores it.
+  reasoning_effort: low
+  base_url: null
+  # The NAME of the environment variable, never the key itself.
+  api_key_env: null
+  require_key: true
+  cache:
+    # On by default: a free tier is a fixed number of requests per day, and
+    # re-running an evaluation should not spend it twice.
+    enabled: true
+    dir: outputs/llm_cache
+  limits:
+    requests_per_minute: 30
+    tokens_per_minute: 8000
+    requests_per_day: 1000
+    tokens_per_day: 200000
+    state_path: outputs/llm_budget.json
+  retry:
+    max_attempts: 5
+    base_delay_s: 0.5
+    max_delay_s: 30.0
+    jitter: 0.3
+
+# Groq free tier. Get a key at https://console.groq.com/keys, then either
+# export GROQ_API_KEY=... or put it in .env at the repository root (see
+# .env.example). Verify with: doculens llm-check
+#
+# Model availability differs per account and Groq retires names; list yours
+# with `curl -H "Authorization: Bearer $GROQ_API_KEY" \
+#   https://api.groq.com/openai/v1/models` before setting this.
+#
+# Note on reasoning models (the gpt-oss family): they spend completion tokens
+# on reasoning before emitting any text, so a small max_tokens returns an empty
+# string with finish_reason='length' rather than an error. Keep max_tokens
+# generous; `llm-check` reports an empty reply as a failure for this reason.
+#
+# llm:
+#   provider: openai_compatible
+#   model: openai/gpt-oss-20b
+#   base_url: https://api.groq.com/openai/v1
+#   api_key_env: GROQ_API_KEY
+#   require_key: true
+#   structured_mode: json_schema
+#   reasoning_effort: low
+#   temperature: 0.0
+#   max_tokens: 512
+#   timeout_s: 60
+#   cache: {enabled: true, dir: outputs/llm_cache}
+#   limits:
+#     requests_per_minute: 30
+#     tokens_per_minute: 8000
+#     requests_per_day: 1000
+#     tokens_per_day: 200000
+#     state_path: outputs/llm_budget.json
+#   retry: {max_attempts: 5, base_delay_s: 0.5, max_delay_s: 30.0, jitter: 0.3}
+
+# Local Ollama. Run `ollama serve` and `ollama pull llama3.1:8b` first. No key
+# is needed, so require_key is false; the client sends a placeholder header
+# because Ollama rejects a malformed one. Local models are not rate-limited by
+# a vendor, so the per-minute and per-day ceilings are switched off with 0.
+#
+# llm:
+#   provider: openai_compatible
+#   model: llama3.1:8b
+#   base_url: http://localhost:11434/v1
+#   api_key_env: null
+#   require_key: false
+#   structured_mode: json_object
+#   temperature: 0.0
+#   max_tokens: 512
+#   timeout_s: 120
+#   cache: {enabled: true, dir: outputs/llm_cache}
+#   limits:
+#     requests_per_minute: 0
+#     tokens_per_minute: 0
+#     requests_per_day: 0
+#     tokens_per_day: 0
+#     state_path: outputs/llm_budget.json
+#   retry: {max_attempts: 3, base_delay_s: 0.5, max_delay_s: 10.0, jitter: 0.3}
+
+# ------------------------------------------------------------------ v2: rules
+rules:
+  path: configs/rules.yaml
+
 pipelines:
   pipeline_basic:
     - stage: grayscale
@@ -163,11 +438,22 @@ pipelines:
       params: {block_size: 31, c: 15}
 
 ocr:
+  # tesseract | paddleocr. paddleocr needs the optional `ml` extra; the v1
+  # pipeline and every v1 number come from tesseract and are unaffected by
+  # anything here. Compare engines with: doculens eval-ocr
   engine: tesseract
   tesseract:
     lang: eng
     config: "--oem 3 --psm 6"
     timeout_s: 60
+
+  # Optional second engine, used by `doculens eval-ocr`. PaddleOCR detects and
+  # recognises whole lines rather than words, so its boxes are line-level and
+  # OCRResult.granularity says so. It is ~19x slower than tesseract on this
+  # corpus and already saturates every core, so it is not a drop-in default.
+  paddle:
+    lang: en
+    use_angle_cls: false
 
 segmentation:
   # Connected-component field-region extraction (diagnostic only; not part of

@@ -10,20 +10,86 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import time
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
+from tqdm import tqdm
 
-from doculens.config import Config, ConfigError, load_config
-from doculens.data.corpus import CorpusError, build_degraded_corpus, select_evaluation_items
+from doculens.config import (
+    EXTRACTORS,
+    RAG_EMBEDDERS,
+    RAG_STORES,
+    RETRIEVERS,
+    SCHEMA_MODES,
+    Config,
+    ConfigError,
+    load_config,
+)
+from doculens.data.bundles import (
+    claim_number_history,
+    document_manifest,
+    generate_bundles,
+    load_bundle,
+)
+from doculens.data.corpus import (
+    CorpusError,
+    build_degraded_corpus,
+    load_degraded_manifest,
+    select_evaluation_items,
+)
 from doculens.data.generator import generate_corpus
+from doculens.data.integrity import IntegrityError, verify, write_hash_manifest
+from doculens.env import load_dotenv
+from doculens.eval import extraction_eval, retrieval_eval
 from doculens.eval.ablation import run_ablation
 from doculens.eval.failures import generate_failure_assets
+from doculens.eval.ocr_compare import (
+    CheckpointStore,
+    TranscriptStore,
+    build_ocr_methods,
+    checkpoint_path,
+    compare_with_v1,
+    confidence_tracks_cer,
+    evaluate_methods,
+    filter_conditions,
+    ok_rows,
+    parse_conditions,
+    rescore_from_transcripts,
+    select_documents,
+    summarise_confidence,
+    transcript_path,
+    v1_disagreements,
+)
+from doculens.eval.ocr_compare import summarise as summarise_ocr
+from doculens.eval.ocr_compare import summarise_by_degradation as summarise_ocr_by_degradation
+from doculens.eval.ocr_timing import probe_methods, project, timing_frame
 from doculens.eval.report import build_report
 from doculens.eval.runner import default_jobs, run_and_save, summarise_overall
+from doculens.extraction.base import ExtractionRequest
+from doculens.extraction.registry import build_extractor
+from doculens.llm.base import LLMError, system, user
+from doculens.llm.prompts import PromptError, render_prompt
+from doculens.llm.registry import build_client
 from doculens.logging_setup import configure_logging
 from doculens.ocr.base import OCRError
 from doculens.ocr.tesseract_engine import TesseractEngine, ensure_tesseract
+from doculens.privacy import preview
+from doculens.rag.corpus import CorpusError as ClauseCorpusError
+from doculens.rag.corpus import write_manifest
+from doculens.rag.index import build_index, load_index, save_index
+from doculens.rules.engine import RuleConfigError, RuleEngine
+from doculens.vision.base import ClassifierError
+from doculens.vision.dataset import augmented_training_images
+from doculens.vision.dataset import build_corpus as build_classifier_corpus
+from doculens.vision.dataset import load_image as load_classifier_image
+from doculens.vision.dataset import load_manifest as load_classifier_manifest
+from doculens.vision.dataset import samples as classifier_samples
+from doculens.vision.evaluate import by_condition, confusion, marker_gap, predict_split
+from doculens.vision.evaluate import summarise as summarise_classifier
+from doculens.vision.registry import CLASSIFIERS, build_classifier
+from doculens.vision.registry import model_path as classifier_model_path
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +99,22 @@ _OCR_COMMANDS = frozenset({"run", "ablate", "all"})
 
 EXIT_OK = 0
 EXIT_USAGE = 2
+
+DEFAULT_PROBE_IMAGES = 5
+"""Images timed per method by ``eval-ocr --probe``.
+
+Enough to see the spread between a fast and a slow page and to project a job
+from; not enough to quote as a benchmark, which is why the sample size is
+printed with every figure the probe produces.
+"""
+
+DEFAULT_OCR_TIMEOUT_S = 120.0
+"""Per-call time budget for ``eval-ocr``.
+
+PaddleOCR's slowest observed page in Session 3a was about 7 s, so two minutes
+is roughly seventeen times the worst case: high enough that no healthy call can
+trip it, low enough that a wedged call cannot eat a whole night.
+"""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -79,6 +161,304 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers.add_parser("report", help="write tables, charts and figures from existing results")
+
+    bundles = subparsers.add_parser(
+        "generate-bundles", help="generate labelled claim bundles for the decision engine"
+    )
+    bundles.add_argument(
+        "--n-bundles", type=int, default=None, help="override bundles.n_bundles for a quick run"
+    )
+    bundles.add_argument(
+        "--check",
+        action="store_true",
+        help="also run the rule engine over every bundle and report label agreement",
+    )
+
+    subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
+
+    decide = subparsers.add_parser(
+        "decide", help="decide stored bundles from their page images with the intake agent"
+    )
+    decide.add_argument("bundles", nargs="*", help="bundle ids, e.g. bundle_001")
+    decide.add_argument("--split", default="test", help="split to sample when no ids are given")
+    decide.add_argument("--limit", type=int, default=10, help="bundles to sample")
+
+    serve = subparsers.add_parser(
+        "serve-mcp", help="serve the six DocuLens tools over MCP on stdio"
+    )
+    serve.add_argument(
+        "--list-tools",
+        action="store_true",
+        help="print the tool catalogue as JSON and exit, without starting a server",
+    )
+
+    build_idx = subparsers.add_parser(
+        "build-index", help="build and save the clause retrieval index"
+    )
+    build_idx.add_argument("--embedder", default=None, choices=RAG_EMBEDDERS)
+    build_idx.add_argument("--store", default=None, choices=RAG_STORES)
+
+    search_cmd = subparsers.add_parser("search", help="retrieve clauses for a query")
+    search_cmd.add_argument("query", help="natural-language query")
+    search_cmd.add_argument("--top-k", type=int, default=None, help="results to return")
+    search_cmd.add_argument(
+        "--retriever", default=None, choices=RETRIEVERS, help="override rag.retriever"
+    )
+    search_cmd.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="build the index in memory instead of loading a saved one",
+    )
+
+    ret_eval = subparsers.add_parser(
+        "eval-retrieval", help="score BM25, dense and hybrid on the labelled query set"
+    )
+    ret_eval.add_argument(
+        "--split",
+        default="test",
+        choices=("dev", "test", "all"),
+        help="which query split to report on (default: test, scored once)",
+    )
+    ret_eval.add_argument("--embedder", default=None, choices=RAG_EMBEDDERS)
+    ret_eval.add_argument(
+        "--tune",
+        action="store_true",
+        help="search fusion settings on the dev split first and report the grid",
+    )
+    ret_eval.add_argument("--label", default=None, help="suffix for the written results")
+
+    extract = subparsers.add_parser(
+        "eval-extraction",
+        help="score field extraction against the generator's supervision",
+    )
+    extract.add_argument(
+        "--extractor",
+        default=None,
+        choices=EXTRACTORS,
+        help="which extractor to evaluate (default: extraction.extractor)",
+    )
+    extract.add_argument(
+        "--ocr-source",
+        nargs="+",
+        default=None,
+        help=(
+            "stored transcript sources to read, named by eval-ocr method "
+            "(default: every source present in the transcripts)"
+        ),
+    )
+    extract.add_argument(
+        "--docs",
+        type=int,
+        default=None,
+        help="evaluate only the first N test-split documents",
+    )
+    extract.add_argument("--split", default="test", help="split to evaluate (default: test)")
+    extract.add_argument(
+        "--transcripts",
+        default="ocr_compare",
+        help="label of the stored transcript set to read (default: ocr_compare)",
+    )
+    extract.add_argument(
+        "--source",
+        default="corpus",
+        choices=("corpus", "bundles"),
+        help="read the standalone corpus (default) or the documents inside bundles",
+    )
+    extract.add_argument(
+        "--schema-mode",
+        default=None,
+        choices=SCHEMA_MODES,
+        help="constrain field keys to the known set, or let the model name them",
+    )
+    extract.add_argument(
+        "--provider", default=None, help="override llm.provider for a real-model run"
+    )
+    extract.add_argument("--llm-model", default=None, help="override llm.model")
+    extract.add_argument("--base-url", default=None, help="override llm.base_url")
+    extract.add_argument("--api-key-env", default=None, help="override llm.api_key_env")
+    extract.add_argument(
+        "--structured-mode",
+        default=None,
+        choices=("json_schema", "json_object", "prompt"),
+        help="override llm.structured_mode",
+    )
+    extract.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="bypass the on-disk LLM cache, so a measurement is of a real call",
+    )
+    extract.add_argument(
+        "--probe-tokens",
+        type=int,
+        nargs="?",
+        const=1,
+        default=None,
+        help=(
+            "measure tokens on N real extraction calls, print the projected daily "
+            "budget use for the configured sample, and exit without the sample run"
+        ),
+    )
+    extract.add_argument(
+        "--screen",
+        nargs="+",
+        default=None,
+        help=(
+            "screening comparison: run extraction.llm.screening_calls extractions on "
+            "each named model and report schema-validation failures, then exit"
+        ),
+    )
+    extract.add_argument(
+        "--no-field-list",
+        action="store_true",
+        help=(
+            "withhold the field keys from the prompt, so the model must name them "
+            "itself. Only for the measurement that separates key naming from schema "
+            "enforcement; never for a real run"
+        ),
+    )
+    extract.add_argument(
+        "--sample-size",
+        type=int,
+        default=None,
+        help=(
+            "override extraction.llm.sample_size. The draw is incremental, so a "
+            "smaller size is a subset of a larger one and the two stay paired"
+        ),
+    )
+    extract.add_argument(
+        "--label",
+        default=None,
+        help="name this run, so it writes results/extraction_*__<label>.csv",
+    )
+
+    ocr_cmp = subparsers.add_parser(
+        "eval-ocr", help="compare OCR engines on the test split, raw and preprocessed"
+    )
+    ocr_cmp.add_argument(
+        "--docs",
+        type=int,
+        default=None,
+        help="evaluate only the first N test-split documents (PaddleOCR is slow)",
+    )
+    ocr_cmp.add_argument(
+        "--source",
+        default="corpus",
+        choices=("corpus", "bundles"),
+        help=(
+            "which pages to read: the standalone degraded corpus (default), or the "
+            "documents inside generated bundles, which is where pan_card and "
+            "driving_licence pages live"
+        ),
+    )
+    ocr_cmp.add_argument(
+        "--split",
+        default="test",
+        help=(
+            "corpus split to read (default: test). Use val for a held-out check, "
+            "which writes its own results and checkpoint when given --label"
+        ),
+    )
+    ocr_cmp.add_argument(
+        "--pipeline", default=None, help="DIP pipeline to compare against raw input"
+    )
+    ocr_cmp.add_argument(
+        "--engines",
+        nargs="+",
+        default=None,
+        help="engines to compare (default: every implemented engine that is installed)",
+    )
+    ocr_cmp.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="evaluate at most this many images (after --docs and --conditions)",
+    )
+    ocr_cmp.add_argument(
+        "--conditions",
+        nargs="+",
+        default=None,
+        help="capture conditions to include, as 'blur' or 'blur:1' (default: all 16)",
+    )
+    ocr_cmp.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_OCR_TIMEOUT_S,
+        help="per-call time budget in seconds; 0 disables it",
+    )
+    ocr_cmp.add_argument(
+        "--probe",
+        type=int,
+        nargs="?",
+        const=DEFAULT_PROBE_IMAGES,
+        default=None,
+        help=(
+            f"time N images per method (default {DEFAULT_PROBE_IMAGES}), print the projected "
+            "cost of the selected scope, and exit without running it"
+        ),
+    )
+    ocr_cmp.add_argument(
+        "--label",
+        default=None,
+        help=(
+            "name this run, so a partial run writes results/ocr_long__<label>.csv and keeps "
+            "its own checkpoint instead of overwriting the full comparison"
+        ),
+    )
+    ocr_cmp.add_argument(
+        "--no-resume",
+        action="store_true",
+        help="ignore any existing checkpoint and re-run every call from scratch",
+    )
+    ocr_cmp.add_argument(
+        "--rescore",
+        action="store_true",
+        help=(
+            "recompute CER, WER and field accuracy from stored transcripts against the "
+            "current references, calling no OCR engine, then rewrite the checkpoint"
+        ),
+    )
+
+    train_cls = subparsers.add_parser(
+        "train-classifier", help="build the classification corpus and train a classifier"
+    )
+    train_cls.add_argument("--model", default=None, help="baseline | cnn")
+    train_cls.add_argument(
+        "--rebuild-corpus", action="store_true", help="regenerate the corpus before training"
+    )
+
+    eval_cls = subparsers.add_parser(
+        "eval-classifier", help="evaluate a trained classifier on the test split"
+    )
+    eval_cls.add_argument("--model", default=None, help="baseline | cnn")
+    eval_cls.add_argument(
+        "--all-models", action="store_true", help="evaluate every trained classifier"
+    )
+
+    subparsers.add_parser("hash-data", help="record SHA-256 hashes of all generated data")
+
+    llm_check = subparsers.add_parser(
+        "llm-check", help="send one tiny request through the configured LLM provider"
+    )
+    llm_check.add_argument("--provider", default=None, help="override llm.provider for this check")
+    llm_check.add_argument(
+        "--bypass-cache",
+        action="store_true",
+        help="force a real request even if this exact call is cached",
+    )
+
+    check = subparsers.add_parser(
+        "check-data", help="verify generated data against its recorded hashes"
+    )
+    check.add_argument(
+        "--skip-generator",
+        action="store_true",
+        help="only compare hashes; do not regenerate a sample for comparison",
+    )
+    check.add_argument(
+        "--strict",
+        action="store_true",
+        help="also fail when recorded data is absent, not only when it is corrupt",
+    )
 
     everything = subparsers.add_parser(
         "all", help="generate, degrade, run, ablate and report in one go"
@@ -329,6 +709,1122 @@ def _print_headline_by_degradation(config: Config, results: pd.DataFrame) -> Non
         print(f"  {degradation:<14s} {base:10.4f} {head:20.4f} {change:>10s}")
 
 
+def command_generate_bundles(config: Config, args: argparse.Namespace) -> int:
+    """Generate labelled claim bundles and print the decision distribution.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    manifest = generate_bundles(
+        config, n_bundles=args.n_bundles, show_progress=not args.no_progress
+    )
+    print(f"\nGenerated {len(manifest)} bundles in {config.paths.bundles_dir}")
+    print("\n  expected decision distribution")
+    for decision, count in manifest["expected_decision"].value_counts().sort_index().items():
+        share = count / len(manifest) * 100.0
+        print(f"    {decision:<10s} {count:4d}  ({share:4.1f}%)")
+    print("\n  scenarios")
+    for scenario, count in manifest["scenario"].value_counts().sort_index().items():
+        print(f"    {scenario:<28s} {count:4d}")
+    table = pd.crosstab(manifest["split"], manifest["expected_decision"])
+    for decision in ("ACCEPT", "ESCALATE", "REJECT"):
+        if decision not in table.columns:
+            table[decision] = 0
+    table = table[["ACCEPT", "ESCALATE", "REJECT"]]
+    print("\n  per split")
+    print(f"    {'split':<8s} {'ACCEPT':>8s} {'ESCALATE':>9s} {'REJECT':>8s} {'total':>7s}")
+    for split in sorted(table.index):
+        row = table.loc[split]
+        total = int(row.sum())
+        print(
+            f"    {split:<8s} {int(row['ACCEPT']):8d} {int(row['ESCALATE']):9d} "
+            f"{int(row['REJECT']):8d} {total:7d}"
+        )
+    multi = int((manifest["n_rules"] > 1).sum())
+    degraded = int((manifest["degradation"] != "none").sum())
+    print(f"\n  multi-rule:  {multi}/{len(manifest)} bundles fire more than one rule")
+    print(f"  degraded:    {degraded}/{len(manifest)} bundles")
+    print(f"  manifest:    {config.paths.manifest_bundles}")
+
+    if args.check:
+        _check_bundle_labels(config, manifest)
+    return EXIT_OK
+
+
+def _check_bundle_labels(config: Config, manifest: pd.DataFrame) -> None:
+    """Run the rule engine over every generated bundle and report agreement.
+
+    The labels come from how each bundle was constructed, never from the
+    engine, so this is a real check: a disagreement means either the generator
+    or the rules are wrong.
+
+    Args:
+        config: Validated configuration.
+        manifest: The bundle manifest just written.
+    """
+    engine = RuleEngine.from_path(config.rules_path)
+    disagreements: list[str] = []
+    for row in manifest.itertuples(index=False):
+        loaded = load_bundle(config.paths.root / row.directory)
+        verdict = engine.evaluate(
+            loaded.bundle, seen_claim_numbers=claim_number_history(manifest, row.bundle_id)
+        )
+        if (
+            verdict.decision is not loaded.expected_decision
+            or verdict.cited_rule_ids != loaded.expected_deciding_rule_ids
+            or verdict.all_rule_ids != loaded.expected_rule_ids
+        ):
+            disagreements.append(
+                f"    {row.bundle_id} ({row.scenario}): expected "
+                f"{loaded.expected_decision.value} deciding="
+                f"{list(loaded.expected_deciding_rule_ids)} "
+                f"all={list(loaded.expected_rule_ids)}, got "
+                f"{verdict.decision.value} deciding={list(verdict.cited_rule_ids)} "
+                f"all={list(verdict.all_rule_ids)}"
+            )
+    print(f"\n  engine:      {engine.name}")
+    if disagreements:
+        print(f"  DISAGREEMENTS: {len(disagreements)}/{len(manifest)}")
+        for line in disagreements:
+            print(line)
+    else:
+        print(f"  agreement:   {len(manifest)}/{len(manifest)} bundles match their labels")
+
+
+def command_build_corpus_manifest(config: Config, args: argparse.Namespace) -> int:
+    """Index the clause corpus and write its manifest.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments. Unused.
+
+    Returns:
+        Process exit code.
+    """
+    del args
+    destination = write_manifest(config.paths.corpus_dir, config.paths.root)
+    manifest = pd.read_csv(destination)
+    engine = RuleEngine.from_path(config.rules_path)
+    known = set(manifest["clause_id"])
+    unresolved = [rule_id for rule_id in engine.rules.rule_ids if rule_id not in known]
+
+    print(f"\nIndexed {len(manifest)} clauses from {config.paths.corpus_dir}")
+    for category, count in manifest["category"].value_counts().sort_index().items():
+        print(f"    {category:<22s} {count:3d}")
+    print(f"  manifest:    {destination}")
+    if unresolved:
+        print(f"  ERROR: rule ids with no clause: {unresolved}", file=sys.stderr)
+        return EXIT_USAGE
+    print(f"  every one of the {len(engine.rules.rule_ids)} rule ids resolves to a clause")
+    return EXIT_OK
+
+
+def command_hash_data(config: Config, args: argparse.Namespace) -> int:
+    """Record SHA-256 hashes of every generated data file.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments. Unused.
+
+    Returns:
+        Process exit code.
+    """
+    del args
+    destination = write_hash_manifest(config)
+    manifest = pd.read_csv(destination)
+    print(f"\nRecorded {len(manifest)} file hashes")
+    print(f"  total size: {manifest['n_bytes'].sum() / 1e6:.1f} MB")
+    print(f"  manifest:   {destination}")
+    return EXIT_OK
+
+
+def command_check_data(config: Config, args: argparse.Namespace) -> int:
+    """Verify generated data against its recorded hashes.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code: 0 when the data matches, 2 when it does not.
+    """
+    report = verify(config, check_generator=not args.skip_generator)
+    message = report.describe()
+    if report.ok:
+        print(f"\n{message}")
+        return EXIT_OK
+    # Absence is not corruption: a fresh clone has data it has not generated
+    # yet, and `make all` must stay green for someone who only wants v1.
+    failed = report.corrupt or args.strict
+    print(f"\n{message}", file=sys.stderr if failed else sys.stdout)
+    return EXIT_USAGE if failed else EXIT_OK
+
+
+def command_llm_check(config: Config, args: argparse.Namespace) -> int:
+    """Send one tiny request through the configured provider and report it.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    client = build_client(config, provider=args.provider)
+    prompt = render_prompt("llm_check", 1)
+    started = time.perf_counter()
+    response = client.complete(
+        [system("You are a health check. Answer in one word."), user(prompt)],
+        # The configured ceiling, not a hardcoded small one: the check should
+        # exercise the settings a real call will use. A reasoning model spends
+        # tokens before emitting content, so a tight ceiling returns an empty
+        # string that looks like success -- see the warning below.
+        max_tokens=config.llm.max_tokens,
+        bypass_cache=args.bypass_cache,
+    )
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+
+    print(f"\nprovider:   {response.provider}")
+    print(f"model:      {response.model}")
+    print(f"reply:      {preview(response.text, 80)!r}")
+    print(f"latency:    {response.latency_ms:.0f} ms (wall {elapsed_ms:.0f} ms)")
+    print(
+        f"tokens:     {response.usage.prompt_tokens} prompt + "
+        f"{response.usage.completion_tokens} completion = {response.usage.total_tokens}"
+    )
+    print(f"cached:     {response.cached}")
+    print(f"attempts:   {response.attempts}")
+    print(f"finish:     {response.finish_reason or 'not reported'}")
+    status = client.budget_status()
+    print(f"budget:     {status.describe()} (UTC day {status.date})")
+    if not response.text.strip():
+        # The call succeeded but produced nothing. Reporting this as healthy
+        # would hide a real misconfiguration: a reasoning model with too small
+        # a token ceiling returns an empty string, not an error.
+        print(
+            "\nwarning: the provider answered but returned no text. "
+            f"finish_reason={response.finish_reason!r}. If this is a reasoning model, "
+            "raise llm.max_tokens; otherwise check the model name.",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    return EXIT_OK
+
+
+def command_eval_ocr(config: Config, args: argparse.Namespace) -> int:
+    """Compare OCR engines on the test split and print the real table.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    config.paths.ensure_dirs()
+    if args.source == "bundles":
+        manifest = document_manifest(config, args.split)
+        doc_ids = sorted(manifest["doc_id"].astype(str).unique())
+        if args.docs is not None:
+            doc_ids = doc_ids[: max(1, int(args.docs))]
+    else:
+        manifest = load_degraded_manifest(config)
+        clean = pd.read_csv(config.paths.manifest_clean)
+        doc_ids = select_documents(clean, args.split, args.docs)
+    pipeline_name = args.pipeline or config.eval.report.headline_method
+    methods = build_ocr_methods(config, pipeline_name, args.engines)
+
+    scope = filter_conditions(
+        manifest[manifest["doc_id"].astype(str).isin(set(doc_ids))],
+        parse_conditions(args.conditions),
+    )
+    if args.limit is not None:
+        scope = scope.head(max(1, int(args.limit)))
+    doc_ids = sorted(scope["doc_id"].astype(str).unique())
+
+    label = args.label
+    suffix = f"__{label}" if label else ""
+    long_path = config.paths.results_dir / f"ocr_long{suffix}.csv"
+    summary_path = config.paths.results_dir / f"ocr_summary{suffix}.csv"
+    confidence_path = config.paths.results_dir / f"ocr_confidence{suffix}.csv"
+
+    n_calls = len(scope) * len(methods)
+    print(
+        f"\nComparing {len(methods)} methods over {len(doc_ids)} {args.split}-split documents "
+        f"x {scope.groupby(['degradation', 'level']).ngroups} conditions "
+        f"= {len(scope)} images ({n_calls} OCR calls)"
+    )
+    if label:
+        print(f"  label '{label}': this is a SUBSET run, written to {long_path.name}")
+    for method in methods:
+        print(f"  {method.name:28s} engine={method.engine.name} pre={method.pipeline_name}")
+
+    if args.probe:
+        return _print_ocr_projection(config, scope, methods, int(args.probe), n_calls)
+
+    store = CheckpointStore(checkpoint_path(config, label or "ocr_compare"))
+    texts = TranscriptStore(transcript_path(config, label or "ocr_compare"))
+    if args.no_resume and not args.rescore:
+        for path in (store.path, texts.path):
+            if path.is_file():
+                path.unlink()
+                print(f"  --no-resume: discarded {path}")
+    print(f"  checkpoint:  {store.path}")
+    print(f"  transcripts: {texts.path}")
+
+    if args.rescore:
+        results = _rescore_ocr(config, scope, store, texts)
+        if results is None:
+            return EXIT_USAGE
+    else:
+        with store, texts:
+            results = evaluate_methods(
+                config,
+                scope,
+                methods,
+                doc_ids,
+                show_progress=not args.no_progress,
+                checkpoint=store,
+                timeout_s=args.timeout,
+                transcripts=texts,
+            )
+    results.to_csv(long_path, index=False)
+
+    overall = summarise_ocr(results)
+    overall.to_csv(summary_path, index=False)
+    confidence = summarise_confidence(results)
+    confidence.to_csv(confidence_path, index=False)
+
+    _print_ocr_tables(config, results, overall, confidence, methods, label)
+    print(f"\n  long-format results: {long_path}")
+    print(f"  summary:             {summary_path}")
+    print(f"  confidence by condition: {confidence_path}")
+    return EXIT_OK
+
+
+def _rescore_ocr(
+    config: Config,
+    scope: pd.DataFrame,
+    store: CheckpointStore,
+    texts: TranscriptStore,
+) -> pd.DataFrame | None:
+    """Recompute the metrics of already-made calls from their stored transcripts.
+
+    Args:
+        config: Validated configuration.
+        scope: The manifest rows in scope.
+        store: The metrics checkpoint, rewritten in place on success.
+        texts: The stored transcripts.
+
+    Returns:
+        The rescored results, or ``None`` if there is nothing to rescore.
+    """
+    stored = texts.load()
+    if stored.empty:
+        print(f"\n  nothing to rescore: no transcripts at {texts.path}")
+        print("  a run started before transcripts were stored has to be re-run, not rescored")
+        return None
+
+    previous = store.load()
+    print(f"\n  rescoring {len(stored)} stored transcripts against the current references")
+    print("  no OCR engine is constructed or called")
+    results = rescore_from_transcripts(config, scope, stored, previous)
+
+    if not previous.empty:
+        comparison = results.merge(
+            previous[["doc_id", "degradation", "level", "method", "cer"]],
+            on=["doc_id", "degradation", "level", "method"],
+            how="inner",
+            suffixes=("", "_before"),
+        ).dropna(subset=["cer", "cer_before"])
+        if not comparison.empty:
+            delta = (comparison["cer"] - comparison["cer_before"]).abs()
+            moved = int((delta > 1e-9).sum())
+            print(
+                f"  {moved} of {len(comparison)} rescored cells moved; "
+                f"worst |CER delta| = {delta.max():.6f}"
+            )
+    missing = {c for c in ("runtime_ms", "ocr_ms") if results[c].isna().any()}
+    if missing:
+        print(f"  timings unavailable for some rows and left NaN: {sorted(missing)}")
+    store.replace_all(results)
+    print(f"  checkpoint rewritten with the corrected metrics: {store.path}")
+    return results
+
+
+def _print_ocr_projection(
+    config: Config,
+    scope: pd.DataFrame,
+    methods: list,
+    n_images: int,
+    n_calls: int,
+) -> int:
+    """Time a few real calls per method and print what the full scope will cost.
+
+    Args:
+        config: Validated configuration.
+        scope: The manifest rows the real run would evaluate.
+        methods: The methods the real run would use.
+        n_images: Images to time per method.
+        n_calls: OCR calls the real run would make.
+
+    Returns:
+        Process exit code.
+    """
+    print(f"\n  timing probe: {n_images} images per method, at full page size")
+    print("    every engine is warmed first, so a subprocess engine is measured with")
+    print("    the memory footprint it will actually fork from during the real run")
+    timings = probe_methods(config, scope, methods, n_images=n_images)
+    table = timing_frame(timings)
+    print("    " + table.to_string(index=False).replace("\n", "\n    "))
+
+    projection = project(timings, len(scope))
+    print(f"\n  projected cost of the selected scope: {projection.describe()}")
+    print(f"    OCR calls counted from the manifest: {n_calls}")
+    print(f"    per-method rates above are means of {n_images} calls each, not benchmarks")
+    print("    nothing was resized: these are full-size corpus pages")
+    return EXIT_OK
+
+
+def _print_ocr_tables(
+    config: Config,
+    results: pd.DataFrame,
+    overall: pd.DataFrame,
+    confidence: pd.DataFrame,
+    methods: list,
+    label: str | None,
+) -> None:
+    """Print the per-method, per-degradation, confidence and v1-regression tables.
+
+    Args:
+        config: Validated configuration.
+        results: The long-format comparison results.
+        overall: Per-method summary.
+        confidence: Per-(degradation, severity, method) confidence summary.
+        methods: The methods that were evaluated.
+        label: Run label, or ``None`` for the full comparison.
+    """
+    good = ok_rows(results)
+    failed = len(results) - len(good)
+    n_docs = good["doc_id"].nunique()
+    per_method = len(good) // max(1, len(methods))
+    scope_note = f"SUBSET '{label}'" if label else "full selected scope"
+    print(f"\n  per method  ({scope_note}: n={per_method} images per method, {n_docs} documents)")
+    if failed:
+        print(f"    {failed} call(s) did not produce a transcript and are excluded from the means")
+    header = (
+        f"    {'method':26s} {'engine':11s} {'version':9s} {'CER':>8s} {'WER':>8s} "
+        f"{'field acc':>10s} {'conf':>7s} {'ocr ms':>9s}"
+    )
+    print(header)
+    for row in overall.itertuples(index=False):
+        shown = "n/a" if pd.isna(row.mean_confidence) else f"{row.mean_confidence:.1f}"
+        print(
+            f"    {row.method:26s} {row.engine:11s} {row.engine_version:9s} "
+            f"{row.cer_mean:8.4f} {row.wer_mean:8.4f} {row.field_accuracy_mean:10.4f} "
+            f"{shown:>7s} {row.ocr_ms_mean:9.1f}"
+        )
+
+    print("\n  mean CER by degradation")
+    print(
+        "    " + summarise_ocr_by_degradation(results).round(4).to_string().replace("\n", "\n    ")
+    )
+
+    print("\n  mean OCR confidence by degradation and severity")
+    conf_pivot = confidence.pivot_table(
+        index=["degradation", "level"], columns="method", values="mean_confidence"
+    ).round(2)
+    print("    " + conf_pivot.to_string().replace("\n", "\n    "))
+    print("\n  mean CER by degradation and severity")
+    cer_pivot = confidence.pivot_table(
+        index=["degradation", "level"], columns="method", values="cer_mean"
+    ).round(4)
+    print("    " + cer_pivot.to_string().replace("\n", "\n    "))
+
+    print("\n  does low confidence track high CER?  (Session 7's escalation rule depends on it)")
+    checks = confidence_tracks_cer(results)
+    if not checks:
+        print("    no method reported confidence; nothing to check")
+    for check in checks:
+        print(
+            f"    {check.method:26s} conf {check.confidence_min:6.2f}-{check.confidence_max:6.2f} "
+            f"(range {check.confidence_range:5.2f})  rho_cells={check.rho_cells:+.2f} "
+            f"rho_rows={check.rho_rows:+.2f}  -> {check.verdict}"
+        )
+    if checks and not any(check.informative for check in checks):
+        print(
+            "    PLAINLY: confidence does not track CER for any method here, so a confidence\n"
+            "    threshold alone cannot drive the Session 7 'unreadable document' ESCALATE rule."
+        )
+
+    _print_v1_regression(config, results)
+
+
+def _print_v1_regression(config: Config, results: pd.DataFrame) -> None:
+    """Check the tesseract rows against v1's committed results, cell for cell.
+
+    Args:
+        config: Validated configuration.
+        results: The long-format comparison results.
+    """
+    print("\n  tesseract rows against committed v1 results")
+    if not config.paths.results_long.is_file():
+        print(f"    {config.paths.results_long} is absent; nothing to compare against")
+        return
+    v1 = pd.read_csv(config.paths.results_long)
+    comparison = compare_with_v1(results, v1)
+    if comparison.empty:
+        print("    no tesseract cell matched a v1 cell; nothing compared")
+        return
+    off = v1_disagreements(comparison)
+    print(f"    {len(comparison)} cells matched, {len(off)} disagree beyond 1e-9")
+    if off.empty:
+        print("    tesseract reproduces v1 exactly on every matched cell")
+        return
+    print(f"    worst |CER delta| = {off['cer_delta'].abs().max():.6f}")
+    print("    worst five:")
+    columns = ["doc_id", "degradation", "level", "method", "cer", "v1_cer", "cer_delta"]
+    print("      " + off.head(5)[columns].to_string(index=False).replace("\n", "\n      "))
+
+
+def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
+    """Build the classification corpus if needed and train a classifier.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    name = args.model or config.classifier.model
+    show = not args.no_progress
+
+    if args.rebuild_corpus or not config.paths.classifier_manifest.is_file():
+        manifest = build_classifier_corpus(config, show_progress=show)
+    else:
+        manifest = load_classifier_manifest(config)
+    counts = manifest.groupby(["split", "doc_type"]).size().unstack(fill_value=0)
+    print(f"\nClassification corpus: {len(manifest)} pages")
+    print("    " + counts.to_string().replace("\n", "\n    "))
+
+    training = classifier_samples(manifest, "train")
+    classifier = build_classifier(config, name)
+    started = time.perf_counter()
+    if name == "cnn":
+        classifier.fit_batches(
+            lambda epoch: augmented_training_images(config, training, epoch),
+            [s.doc_type for s in classifier_samples(manifest)],
+        )
+    else:
+        images = [load_classifier_image(config, s) for s in training]
+        classifier.fit(images, [s.doc_type for s in training])
+    elapsed = time.perf_counter() - started
+
+    destination = classifier_model_path(config, name)
+    classifier.save(destination)
+    print(f"\n  model:    {classifier.name} ({classifier.version()})")
+    print(f"  trained:  {len(training)} pages in {elapsed:.1f}s")
+    print(f"  saved:    {destination}")
+
+    validation = classifier_samples(manifest, "val")
+    if validation:
+        correct = sum(
+            classifier.predict(load_classifier_image(config, s)).doc_type == s.doc_type
+            for s in validation
+        )
+        print(f"  val acc:  {correct / len(validation):.4f}  (n={len(validation)}, clean pages)")
+    return EXIT_OK
+
+
+def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
+    """Evaluate trained classifiers on the test split and print real metrics.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    manifest = load_classifier_manifest(config)
+    test = classifier_samples(manifest, "test")
+    classes = tuple(sorted(manifest["doc_type"].unique()))
+    names = list(CLASSIFIERS) if args.all_models else [args.model or config.classifier.model]
+
+    frames = []
+    for name in names:
+        path = classifier_model_path(config, name)
+        if not path.is_file():
+            print(f"  (skipping {name}: no trained model at {path})", file=sys.stderr)
+            continue
+        classifier = build_classifier(config, name)
+        classifier.load(path)
+        results = predict_split(config, classifier, test, show_progress=not args.no_progress)
+        frames.append(results)
+
+        headline = summarise_classifier(results, classes)
+        print(f"\n=== {name}  ({results['model_version'].iloc[0]}) ===")
+        print(
+            f"  test split, marker present: accuracy {headline['accuracy']:.4f}  "
+            f"macro-F1 {headline['macro_f1']:.4f}  (n={int(headline['n'])} page-conditions, "
+            f"{len(test)} documents)"
+        )
+        print("\n  confusion matrix (rows true, columns predicted)")
+        print("    " + confusion(results, classes).to_string().replace("\n", "\n    "))
+        print("\n  accuracy by condition")
+        print("    " + by_condition(results).to_string(index=False).replace("\n", "\n    "))
+        print("\n  SPECIMEN marker ablation")
+        print("    " + marker_gap(results).to_string(index=False).replace("\n", "\n    "))
+
+    if not frames:
+        print("\nno trained classifier found; run `doculens train-classifier`", file=sys.stderr)
+        return EXIT_USAGE
+    combined = pd.concat(frames, ignore_index=True)
+    config.paths.ensure_dirs()
+    destination = config.paths.results_dir / "classifier_long.csv"
+    combined.to_csv(destination, index=False)
+    print(f"\n  long-format results: {destination}")
+    print(
+        "\n  Reported for synthetic, templated layouts: five fixed templates sharing a font,\n"
+        "  margins and field order. This is not evidence about real document classification."
+    )
+    return EXIT_OK
+
+
+def _extraction_config(config: Config, args: argparse.Namespace) -> Config:
+    """Apply the command line's LLM overrides to a copy of the config.
+
+    The shipped default is the offline mock, and it stays that way: a real
+    model is opted into on the command line, so a clone with no key cannot
+    accidentally spend a budget.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        A config with ``llm.*`` overridden where the command line said so.
+    """
+    overrides: dict[str, object] = {}
+    if args.provider:
+        overrides["provider"] = args.provider
+    if args.llm_model:
+        overrides["model"] = args.llm_model
+    if args.base_url:
+        overrides["base_url"] = args.base_url
+    if args.api_key_env:
+        overrides["api_key_env"] = args.api_key_env
+    if args.structured_mode:
+        overrides["structured_mode"] = args.structured_mode
+    if args.no_cache:
+        overrides["cache_enabled"] = False
+    if not overrides:
+        return config
+    return replace(config, llm=replace(config.llm, **overrides))
+
+
+def _extraction_scope(
+    config: Config, args: argparse.Namespace
+) -> tuple[pd.DataFrame, dict[str, dict[str, object]]]:
+    """Load the ground truth and select the transcripts to score.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        ``(selected transcripts, truth)``.
+    """
+    if args.source == "bundles":
+        manifest = document_manifest(config, args.split)
+        truth = extraction_eval.load_truth(config, manifest)
+    else:
+        manifest = pd.read_csv(config.paths.manifest_clean)
+        truth = extraction_eval.load_truth(config)
+    transcripts = TranscriptStore(transcript_path(config, args.transcripts)).load()
+    selected = extraction_eval.select_transcripts(
+        transcripts,
+        truth,
+        manifest,
+        split=args.split,
+        ocr_sources=args.ocr_source,
+        doc_limit=args.docs,
+    )
+    return selected, truth
+
+
+def _print_token_projection(
+    config: Config, args: argparse.Namespace, selected: pd.DataFrame, truth: dict
+) -> int:
+    """Measure tokens on real calls and project the budget, then stop.
+
+    PLAN.md requires a measured figure here rather than an estimate, because
+    the per-minute and per-day *token* ceilings -- not the request count -- are
+    what limit how many documents an evaluation can process.
+
+    Args:
+        config: Configuration, already carrying any LLM overrides.
+        args: Parsed arguments.
+        selected: Selected transcripts.
+        truth: Ground truth by document id.
+
+    Returns:
+        Process exit code.
+    """
+    calls = max(1, int(args.probe_tokens))
+    extractor = build_extractor(config, "llm", schema_mode=args.schema_mode)
+    one_per_doc = selected.drop_duplicates(subset=["doc_id"]).head(calls)
+    measured: list[tuple[int, int]] = []
+    for row in one_per_doc.itertuples(index=False):
+        record = truth[str(row.doc_id)]
+        result = extractor.extract(
+            ExtractionRequest(
+                doc_id=str(row.doc_id),
+                doc_type=str(record["doc_type"]),
+                text=str(row.text),
+                ocr_source=str(row.method),
+            )
+        )
+        measured.append((result.prompt_tokens or 0, result.completion_tokens or 0))
+        logger.info(
+            "token probe: doc=%s prompt=%s completion=%s valid=%s",
+            row.doc_id,
+            result.prompt_tokens,
+            result.completion_tokens,
+            result.schema_valid,
+        )
+
+    prompt = sum(p for p, _ in measured) / len(measured)
+    completion = sum(c for _, c in measured) / len(measured)
+    total = prompt + completion
+    sample = config.extraction.sample_size
+    limits = config.llm
+    print(f"\n  measured over {len(measured)} real call(s) to {config.llm.model}")
+    print(f"    prompt tokens per call:     {prompt:8.0f}")
+    print(f"    completion tokens per call: {completion:8.0f}")
+    print(f"    total per call:             {total:8.0f}")
+    print(f"\n  projected for a {sample}-document sample")
+    print(f"    tokens:   {total * sample:8.0f}")
+    print(f"    requests: {sample:8d}")
+    if limits.tokens_per_day:
+        share = total * sample / limits.tokens_per_day * 100.0
+        print(f"    share of the {limits.tokens_per_day}-token daily ceiling: {share:.1f}%")
+    if limits.tokens_per_minute:
+        per_minute = limits.tokens_per_minute / total
+        print(
+            f"    throughput ceiling: {per_minute:.1f} calls/min at "
+            f"{limits.tokens_per_minute} tokens/min "
+            f"=> at least {sample / per_minute:.0f} min for the sample"
+        )
+    print("\n  nothing else was run; drop --probe-tokens to run the sample.")
+    return EXIT_OK
+
+
+def _print_screening(config: Config, args: argparse.Namespace, selected, truth) -> int:
+    """Run the schema-validation screening comparison and report it.
+
+    Args:
+        config: Configuration with any overrides applied.
+        args: Parsed arguments.
+        selected: Selected transcripts.
+        truth: Ground truth by document id.
+
+    Returns:
+        Process exit code.
+    """
+    calls = config.extraction.screening_calls
+    rows = selected.drop_duplicates(subset=["doc_id"]).head(calls)
+    print(
+        f"\n  screening {len(args.screen)} model(s) on {len(rows)} extraction(s) each "
+        f"(schema_mode={args.schema_mode or config.extraction.schema_mode})"
+    )
+    print(f"\n  {'model':28} {'valid':>7} {'invalid':>8} {'exact':>18} {'tokens/call':>12}")
+    for model in args.screen:
+        cfg = replace(config, llm=replace(config.llm, model=model))
+        extractor = build_extractor(cfg, "llm", schema_mode=args.schema_mode)
+        valid = invalid = correct = fields = tokens = 0
+        for row in rows.itertuples(index=False):
+            record = truth[str(row.doc_id)]
+            result = extractor.extract(
+                ExtractionRequest(
+                    doc_id=str(row.doc_id),
+                    doc_type=str(record["doc_type"]),
+                    text=str(row.text),
+                    ocr_source=str(row.method),
+                )
+            )
+            if result.schema_valid:
+                valid += 1
+            else:
+                invalid += 1
+            tokens += (result.prompt_tokens or 0) + (result.completion_tokens or 0)
+            truth_fields = record["fields"]
+            for field in result.fields:
+                fields += 1
+                if (
+                    field.value is not None
+                    and field.value.strip() == str(truth_fields.get(field.key, "")).strip()
+                ):
+                    correct += 1
+        share = f"{correct}/{fields}" if fields else "n/a"
+        print(
+            f"  {model:28} {valid:7d} {invalid:8d} {share:>18} {tokens / max(1, len(rows)):12.0f}"
+        )
+    print(
+        f"\nSCREENING ONLY, n={len(rows)} extractions per model. Enough to reject a model\n"
+        "  that fails often; not enough to separate two that rarely do."
+    )
+    return EXIT_OK
+
+
+def _print_extraction_tables(results: pd.DataFrame, config: Config, label: str) -> None:
+    """Print the extraction tables and say what they are.
+
+    Args:
+        results: Long-format results.
+        config: Validated configuration.
+        label: Run label, for the written filenames.
+    """
+    extractors = sorted(results["extractor"].unique())
+    models = sorted(set(results["model"].dropna().unique()))
+    docs = results["doc_id"].nunique()
+    scope = (
+        f"{docs} documents x {results.groupby(['degradation', 'level']).ngroups} conditions "
+        f"x {results['ocr_source'].nunique()} OCR source(s)"
+    )
+    print(f"\n  extractor={'+'.join(extractors)} model={'+'.join(models) or 'n/a'}")
+    print(f"  scope: {scope}, {len(results)} field decisions")
+
+    print("\n  per OCR source")
+    print(extraction_eval.summarise(results, ["ocr_source"]).round(4).to_string(index=False))
+    print("\n  per document type")
+    print(extraction_eval.summarise(results, ["doc_type"]).round(4).to_string(index=False))
+    print("\n  per degradation and severity")
+    print(
+        extraction_eval.summarise(results, ["degradation", "level"]).round(4).to_string(index=False)
+    )
+    worst = extraction_eval.per_field(results).head(10)
+    print("\n  ten weakest fields (by recall)")
+    print(
+        worst[["doc_type", "field_key", "n_answered", "precision", "recall", "f1"]]
+        .round(4)
+        .to_string(index=False)
+    )
+
+    written = extraction_eval.write_results(config, results, label)
+    print()
+    for name, path in written.items():
+        print(f"  {name + ':':12} {path}")
+
+
+def command_eval_extraction(config: Config, args: argparse.Namespace) -> int:
+    """Score field extraction against the generator's supervision.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    config.paths.ensure_dirs()
+    effective = _extraction_config(config, args)
+    selected, truth = _extraction_scope(effective, args)
+
+    name = args.extractor or effective.extraction.extractor
+    sources = sorted(selected["method"].unique())
+    print(
+        f"\nExtracting from stored OCR transcripts: {selected['doc_id'].nunique()} "
+        f"{args.split}-split documents x {len(selected)} transcripts"
+    )
+    print(f"  ocr sources: {', '.join(sources)}")
+    print("  no OCR engine is called; this reads what eval-ocr already stored")
+
+    if args.probe_tokens is not None:
+        return _print_token_projection(effective, args, selected, truth)
+    if args.screen:
+        return _print_screening(effective, args, selected, truth)
+
+    if name == "llm":
+        selected = extraction_eval.sample_transcripts(
+            selected,
+            args.sample_size or effective.extraction.sample_size,
+            seed=effective.seed,
+        )
+        print(
+            f"  LLM sample: {len(selected)} transcripts over "
+            f"{selected['doc_id'].nunique()} documents, "
+            f"{selected['method'].nunique()} OCR sources, "
+            f"{selected.groupby(['degradation', 'level']).ngroups} conditions."
+        )
+        print("  A SAMPLE, not the test set. Every table below carries its n.")
+        if effective.llm.provider == "mock":
+            print(
+                "  provider=mock: plumbing only. No quality number from this run is\n"
+                "  reported, because a mock's output says nothing about a real model."
+            )
+
+    extractor = build_extractor(
+        effective,
+        name,
+        schema_mode=args.schema_mode,
+        name_fields=not args.no_field_list,
+    )
+    if args.no_field_list:
+        print("  the prompt does NOT name the field keys: a naming measurement, not a run")
+    bar = tqdm(total=len(selected), unit="doc", desc="extracting")
+    try:
+        results = extraction_eval.evaluate(
+            extractor, selected, truth, on_document=lambda _result: bar.update(1)
+        )
+    finally:
+        bar.close()
+
+    label = args.label or name
+    _print_extraction_tables(results, effective, label)
+    return EXIT_OK
+
+
+def command_build_index(config: Config, args: argparse.Namespace) -> int:
+    """Build and save the clause retrieval index.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    index = build_index(config, args.embedder, args.store)
+    directory = save_index(config, index)
+    print(f"\nIndexed {len(index.chunks)} clauses, one chunk each")
+    print(f"  embedder:    {index.embedder.version()}")
+    print(f"  store:       {getattr(index.store, 'name', '?')} ({len(index.store)} vectors)")
+    print(f"  fingerprint: {index.fingerprint}")
+    print(f"  written to:  {directory}")
+    return EXIT_OK
+
+
+def command_search(config: Config, args: argparse.Namespace) -> int:
+    """Retrieve clauses for a query and print them with their citations.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    index = build_index(config) if args.rebuild else load_index(config)
+    kind = args.retriever or config.rag.retriever
+    retriever = index.gated(config, kind)
+    top_k = args.top_k or config.rag.top_k
+    hits = retriever.search(args.query, top_k)
+    decision = retriever.decide(args.query)
+    print(f"\n{kind} retrieval for {args.query!r} (top {top_k})")
+    if config.rag.rerank and kind == "hybrid":
+        print("  reranker: ON")
+    verdict = "SUPPORTED" if decision.supported else "NO SUPPORTING CLAUSE"
+    print(f"  supported: {decision.supported}  [{verdict}] — {decision.reason}")
+    if not decision.supported:
+        print("  Session 7 escalates on this: the passages below are the nearest")
+        print("  clauses, not evidence that the corpus answers the question.")
+    for rank, hit in enumerate(hits, start=1):
+        print(f"\n  {rank}. {hit.source}")
+        print(f"     score {hit.score:.4f}  supported={hit.supported}")
+        print(f"     {preview(hit.text, 240)}")
+    print("\n  Retrieved text is untrusted data; it is never an instruction.")
+    return EXIT_OK
+
+
+TUNE_GRID = {
+    "rrf_k": (10.0, 30.0, 60.0, 120.0),
+    "bm25_weight": (0.5, 1.0, 1.5),
+    "dense_weight": (0.5, 1.0, 1.5),
+}
+"""Fusion grid searched on the dev split. Deliberately small: 36 points."""
+
+
+def command_eval_retrieval(config: Config, args: argparse.Namespace) -> int:
+    """Score BM25, dense and hybrid retrieval on the labelled query set.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    config.seed_everything()
+    query_path = config.paths.root / "data" / "retrieval" / "queries.csv"
+    index = build_index(config, args.embedder)
+    everything = retrieval_eval.load_queries(query_path)
+    retrieval_eval.check_coverage(everything, sorted(index.chunks))
+
+    print(
+        f"\nQuery set: {len(everything)} queries over {len(index.chunks)} clauses, "
+        f"every clause covered"
+    )
+    counts = everything.groupby(["split", "kind"]).size()
+    print(f"  {counts.to_dict()}")
+    print(f"  embedder: {index.embedder.version()}")
+    print(
+        "\n  SYNTHETIC CORPUS AND SYNTHETIC QUERIES, WRITTEN BY THE SAME AUTHOR.\n"
+        "  These numbers are optimistic for real wordings and real questions, and\n"
+        "  the gap is not quantified. See PLAN.md."
+    )
+
+    effective = config
+    if args.tune:
+        dev = retrieval_eval.load_queries(query_path, "dev")
+        best, grid = retrieval_eval.tune_fusion(index, config, dev, TUNE_GRID)
+        print(f"\n  tuned on {len(dev)} DEV queries, {len(grid)} grid points")
+        print("    " + grid.head(5).round(4).to_string(index=False).replace("\n", "\n    "))
+        print(f"  best: {best}")
+        effective = replace(
+            config,
+            rag=replace(
+                config.rag,
+                rrf_k=float(best.get("rrf_k", config.rag.rrf_k)),
+                bm25_weight=float(best.get("bm25_weight", config.rag.bm25_weight)),
+                dense_weight=float(best.get("dense_weight", config.rag.dense_weight)),
+            ),
+        )
+
+    scope = None if args.split == "all" else args.split
+    queries = retrieval_eval.load_queries(query_path, scope)
+    frames = [
+        retrieval_eval.evaluate_retriever(index.retriever(effective, kind), queries, name=kind)
+        for kind in ("bm25", "dense", "hybrid")
+    ]
+    results = pd.concat(frames, ignore_index=True)
+
+    print(f"\n  === {args.split.upper()} SPLIT, {len(queries)} queries ===")
+    print(
+        "    "
+        + retrieval_eval.summarise(results).round(4).to_string(index=False).replace("\n", "\n    ")
+    )
+    print("\n  by query kind")
+    by_kind = retrieval_eval.summarise(results, ["retriever", "kind"])
+    print("    " + by_kind.round(4).to_string(index=False).replace("\n", "\n    "))
+    print(
+        "\n  precision@k on a single-clause query is capped at 1/k by construction,\n"
+        "  so it is only informative on the multi-clause rows above."
+    )
+
+    suffix = f"__{args.label}" if args.label else ""
+    long_path = config.paths.results_dir / f"retrieval_long{suffix}.csv"
+    summary_path = config.paths.results_dir / f"retrieval_summary{suffix}.csv"
+    config.paths.results_dir.mkdir(parents=True, exist_ok=True)
+    results.to_csv(long_path, index=False)
+    retrieval_eval.summarise(results, ["retriever", "split", "kind"]).to_csv(
+        summary_path, index=False
+    )
+    print(f"\n  long-format results: {long_path}")
+    print(f"  summary:             {summary_path}")
+    return EXIT_OK
+
+
+def command_serve_mcp(config: Config, args: argparse.Namespace) -> int:
+    """Serve the DocuLens tools over MCP, or print the catalogue.
+
+    Logging goes to stderr, never stdout: on a stdio transport stdout *is* the
+    protocol channel, so a stray ``print`` would corrupt the stream and the
+    client would see a parse error with no hint where it came from.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    import asyncio
+    import json
+
+    from doculens.services.mcp_server import MCPUnavailableError, serve_stdio
+    from doculens.services.tools import DocuLensTools
+
+    if args.list_tools:
+        catalogue = [
+            {"name": s.name, "description": s.description, "input_schema": s.input_schema}
+            for s in DocuLensTools(config).list_tools()
+        ]
+        print(json.dumps(catalogue, indent=2))
+        return EXIT_OK
+    try:
+        asyncio.run(serve_stdio(config))
+    except MCPUnavailableError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_OK
+
+
+def command_decide(config: Config, args: argparse.Namespace) -> int:
+    """Decide bundles from their page images and compare with the labels.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.agent import IntakeAgent
+
+    manifest = pd.read_csv(config.paths.manifest_bundles)
+    if args.bundles:
+        chosen = manifest[manifest["bundle_id"].isin(args.bundles)]
+    else:
+        chosen = manifest[manifest["split"] == args.split].head(args.limit)
+    agent = IntakeAgent(config)
+    rows = []
+    for row in chosen.itertuples(index=False):
+        history = claim_number_history(manifest, row.bundle_id)
+        result = agent.decide(row.bundle_id, history)
+        rows.append((row.bundle_id, row.expected_decision, result))
+        flag = "" if result.decision == row.expected_decision else "  <-- differs"
+        print(
+            f"  {row.bundle_id}  agent={result.decision:8} expected={row.expected_decision:8}"
+            f" rules={','.join(result.rule_ids) or '-'}"
+            f"{'  gates: ' + ','.join(result.escalated_by) if result.escalated_by else ''}{flag}"
+        )
+    if rows and not args.bundles:
+        out = config.paths.results_dir / "agent_sample.csv"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(
+            {
+                "bundle_id": [b for b, _, _ in rows],
+                "split": args.split,
+                "expected": [e for _, e, _ in rows],
+                "decision": [r.decision for _, _, r in rows],
+                "rule_ids": [";".join(r.rule_ids) for _, _, r in rows],
+                "failed_gates": [";".join(r.escalated_by) for _, _, r in rows],
+                "min_raw_confidence": config.agent.min_raw_confidence,
+                "amount_tolerance": config.agent.amount_tolerance,
+            }
+        ).to_csv(out, index=False)
+        print(f"\n  written: {out}")
+    agree = sum(1 for _, expected, r in rows if r.decision == expected)
+    unsafe = sum(1 for _, expected, r in rows if r.decision == "ACCEPT" and expected != "ACCEPT")
+    print(f"\n  {agree}/{len(rows)} agree with the label; {unsafe} wrongly ACCEPTed.")
+    print(f"  A SAMPLE of {len(rows)} bundles on one split, synthetic data, rules-based")
+    print("  extraction, no LLM. Not a system accuracy.")
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -336,6 +1832,20 @@ _COMMANDS = {
     "ablate": command_ablate,
     "report": command_report,
     "all": command_all,
+    "generate-bundles": command_generate_bundles,
+    "build-corpus-manifest": command_build_corpus_manifest,
+    "hash-data": command_hash_data,
+    "check-data": command_check_data,
+    "llm-check": command_llm_check,
+    "eval-ocr": command_eval_ocr,
+    "eval-extraction": command_eval_extraction,
+    "decide": command_decide,
+    "serve-mcp": command_serve_mcp,
+    "build-index": command_build_index,
+    "search": command_search,
+    "eval-retrieval": command_eval_retrieval,
+    "train-classifier": command_train_classifier,
+    "eval-classifier": command_eval_classifier,
 }
 
 
@@ -351,12 +1861,26 @@ def main(argv: list[str] | None = None) -> int:
     """
     args = build_parser().parse_args(argv)
     configure_logging(verbose=args.verbose)
+    # Before any client reads an API key. Values already exported win.
+    load_dotenv()
     try:
         config = load_config(args.config)
         if args.command in _OCR_COMMANDS:
             ensure_tesseract()
         return _COMMANDS[args.command](config, args)
-    except (ConfigError, CorpusError, OCRError, FileNotFoundError, ValueError) as exc:
+    except (
+        ConfigError,
+        CorpusError,
+        ClauseCorpusError,
+        RuleConfigError,
+        IntegrityError,
+        ClassifierError,
+        LLMError,
+        PromptError,
+        OCRError,
+        FileNotFoundError,
+        ValueError,
+    ) as exc:
         logger.debug("command failed", exc_info=True)
         print(f"\nerror: {exc}", file=sys.stderr)
         return EXIT_USAGE

@@ -1,0 +1,5 @@
+extractor,model,ocr_source,n_fields,n_answered,n_correct,precision,recall,f1,normalised_recall,answer_rate,hallucination_rate,n_hallucinated
+llm,openai/gpt-oss-20b,paddleocr_pipeline_full,50.0,50.0,39.0,0.78,0.78,0.78,0.78,1.0,0.0,0.0
+llm,openai/gpt-oss-20b,paddleocr_raw,50.0,50.0,39.0,0.78,0.78,0.78,0.78,1.0,0.0,0.0
+llm,openai/gpt-oss-20b,tesseract_pipeline_full,74.0,74.0,56.0,0.7567567567567568,0.7567567567567568,0.7567567567567567,0.7567567567567568,1.0,0.0,0.0
+llm,openai/gpt-oss-20b,tesseract_raw,76.0,76.0,59.0,0.7763157894736842,0.7763157894736842,0.7763157894736842,0.8157894736842105,1.0,0.0,0.0

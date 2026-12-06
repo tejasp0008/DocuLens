@@ -1,22 +1,31 @@
-"""Tool-service interface: a stub only, not implemented in this version.
+"""Tool-service interface: the Protocol, the catalogue, and what each tool wraps.
 
-The planned MCP server does not reimplement anything: each tool it exposes is a
-thin wrapper over a function that already exists and is already tested here.
+The MCP server does not reimplement anything: each tool it exposes is a thin
+wrapper over a function that already exists and is already tested here. The
+implementation is :class:`doculens.services.tools.DocuLensTools`.
 
-====================  ==================================================
-Planned MCP tool      Wraps
-====================  ==================================================
-``enhance_image``     :meth:`doculens.dip.pipeline.Pipeline.__call__`
-``run_ocr``           :meth:`doculens.ocr.base.OCREngine.read`
-``classify_document`` future CNN/ViT classifier (not started)
-``extract_fields``    :meth:`doculens.extraction.base.FieldExtractor.extract`
-``search_policy_rules`` :meth:`doculens.rag.base.Retriever.search`
-``validate_claim``    future agent loop over the four tools above
-====================  ==================================================
+========================  ================================================
+MCP tool                  Wraps
+========================  ================================================
+``enhance_image``         :meth:`doculens.dip.pipeline.Pipeline.__call__`
+``run_ocr``               :meth:`doculens.ocr.base.OCREngine.read_detailed`
+``classify_document``     :meth:`doculens.vision.base.DocumentClassifier.predict`
+``extract_fields``        :meth:`doculens.extraction.base.FieldExtractor.extract`
+``search_policy_rules``   :meth:`doculens.rag.index.SupportGated.search`
+``validate_claim``        :meth:`doculens.rules.engine.RuleEngine.evaluate`
+========================  ================================================
+
+**``validate_claim`` is not what this table originally promised.** It was
+planned as a "future agent loop over the four tools above". It wraps the
+deterministic rule engine over a *stored* bundle instead, for two reasons: the
+Session 6 requirement is that each tool be a thin wrapper over already-tested
+code, and an agent loop is Session 7's work, not a wrapper. The consequence is
+that it decides from the bundle's structured fields and never from OCR output;
+every result says so in its ``basis`` field.
 
 This is why pipeline and OCR functions are pure and take plain images rather
 than paths: a tool call has no filesystem layout to rely on. See
-``docs/EXTENDING.md``.
+``docs/MCP.md``.
 """
 
 from __future__ import annotations
@@ -71,7 +80,11 @@ PLANNED_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec("search_policy_rules", "Retrieve policy clauses relevant to a query."),
     ToolSpec("validate_claim", "Check a claim against retrieved policy rules."),
 )
-"""The tool surface the future MCP server will expose, for reference only."""
+"""The planned tool surface.
+
+Kept as the contract: a test asserts the server exposes exactly these names, in
+this order, so the catalogue cannot drift from the plan unnoticed.
+"""
 
 
 class NotImplementedToolService:

@@ -1,0 +1,147 @@
+class,split,query_id,supported,dense,terms,reason
+answerable,dev,KYC-001-q1,False,0.4026021361351013,3,dense 0.403 < 0.450
+answerable,test,KYC-001-q2,False,0.43824803829193115,2,dense 0.438 < 0.450
+answerable,dev,KYC-002-q1,True,0.526910662651062,3,dense 0.527 >= 0.450 and 3 shared term(s) >= 2
+answerable,test,KYC-002-q2,True,0.6055067777633667,8,dense 0.606 >= 0.450 and 8 shared term(s) >= 2
+answerable,dev,KYC-003-q1,True,0.5283983945846558,4,dense 0.528 >= 0.450 and 4 shared term(s) >= 2
+answerable,test,KYC-003-q2,True,0.4544001817703247,4,dense 0.454 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,KYC-004-q1,False,0.42699742317199707,5,dense 0.427 < 0.450
+answerable,test,KYC-004-q2,True,0.4923619031906128,5,dense 0.492 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,KYC-005-q1,True,0.49516236782073975,3,dense 0.495 >= 0.450 and 3 shared term(s) >= 2
+answerable,test,KYC-005-q2,True,0.4865248203277588,5,dense 0.487 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,KYC-006-q1,True,0.510271430015564,3,dense 0.510 >= 0.450 and 3 shared term(s) >= 2
+answerable,test,KYC-006-q2,True,0.605017900466919,3,dense 0.605 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,KYC-007-q1,False,0.4454600512981415,6,dense 0.445 < 0.450
+answerable,test,KYC-007-q2,True,0.635540246963501,3,dense 0.636 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,KYC-008-q1,False,0.31868091225624084,3,dense 0.319 < 0.450
+answerable,test,KYC-008-q2,True,0.6596345901489258,4,dense 0.660 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,KYC-010-q1,False,0.44950154423713684,4,dense 0.450 < 0.450
+answerable,test,KYC-010-q2,True,0.5932058095932007,6,dense 0.593 >= 0.450 and 6 shared term(s) >= 2
+answerable,dev,KYC-011-q1,False,0.3304973542690277,3,dense 0.330 < 0.450
+answerable,test,KYC-011-q2,True,0.5125806927680969,3,dense 0.513 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,KYC-012-q1,False,0.3174595534801483,8,dense 0.317 < 0.450
+answerable,test,KYC-012-q2,False,0.2604970633983612,3,dense 0.260 < 0.450
+answerable,dev,KYC-013-q1,True,0.5289844274520874,3,dense 0.529 >= 0.450 and 3 shared term(s) >= 2
+answerable,test,KYC-013-q2,True,0.5336906313896179,5,dense 0.534 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,KYC-014-q1,True,0.5936488509178162,4,dense 0.594 >= 0.450 and 4 shared term(s) >= 2
+answerable,test,KYC-014-q2,True,0.6069207191467285,3,dense 0.607 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,POL-001-q1,True,0.7157518267631531,2,dense 0.716 >= 0.450 and 2 shared term(s) >= 2
+answerable,test,POL-001-q2,True,0.5296751856803894,4,dense 0.530 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,POL-002-q1,True,0.5193134546279907,6,dense 0.519 >= 0.450 and 6 shared term(s) >= 2
+answerable,test,POL-002-q2,True,0.5443299412727356,2,dense 0.544 >= 0.450 and 2 shared term(s) >= 2
+answerable,dev,POL-003-q1,True,0.6062867045402527,3,dense 0.606 >= 0.450 and 3 shared term(s) >= 2
+answerable,test,POL-003-q2,True,0.5535887479782104,7,dense 0.554 >= 0.450 and 7 shared term(s) >= 2
+answerable,dev,POL-004-q1,False,0.36148181557655334,4,dense 0.361 < 0.450
+answerable,test,POL-004-q2,True,0.5450950264930725,4,dense 0.545 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,POL-005-q1,False,0.5105596780776978,0,only 0 shared term(s) < 2
+answerable,test,POL-005-q2,True,0.7326847314834595,5,dense 0.733 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,POL-006-q1,True,0.5593435764312744,5,dense 0.559 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,POL-006-q2,True,0.554870069026947,2,dense 0.555 >= 0.450 and 2 shared term(s) >= 2
+answerable,dev,POL-007-q1,True,0.5662499070167542,5,dense 0.566 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,POL-007-q2,True,0.46127182245254517,4,dense 0.461 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,POL-008-q1,False,0.4325922131538391,1,dense 0.433 < 0.450; only 1 shared term(s) < 2
+answerable,test,POL-008-q2,True,0.5141230821609497,3,dense 0.514 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,POL-009-q1,False,0.4440107047557831,4,dense 0.444 < 0.450
+answerable,test,POL-009-q2,True,0.5253100395202637,2,dense 0.525 >= 0.450 and 2 shared term(s) >= 2
+answerable,dev,POL-010-q1,False,0.32562732696533203,2,dense 0.326 < 0.450
+answerable,test,POL-010-q2,True,0.6061458587646484,6,dense 0.606 >= 0.450 and 6 shared term(s) >= 2
+answerable,dev,POL-011-q1,True,0.5487239360809326,6,dense 0.549 >= 0.450 and 6 shared term(s) >= 2
+answerable,test,POL-011-q2,True,0.6094589829444885,3,dense 0.609 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,POL-012-q1,True,0.6489699482917786,5,dense 0.649 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,POL-012-q2,True,0.6902985572814941,2,dense 0.690 >= 0.450 and 2 shared term(s) >= 2
+answerable,dev,POL-015-q1,True,0.6023877859115601,6,dense 0.602 >= 0.450 and 6 shared term(s) >= 2
+answerable,test,POL-015-q2,False,0.33663398027420044,1,dense 0.337 < 0.450; only 1 shared term(s) < 2
+answerable,dev,POL-016-q1,False,0.39661532640457153,2,dense 0.397 < 0.450
+answerable,test,POL-016-q2,True,0.5774585604667664,4,dense 0.577 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,POL-017-q1,True,0.501329779624939,5,dense 0.501 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,POL-017-q2,True,0.6002691984176636,5,dense 0.600 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,POL-018-q1,True,0.5880329012870789,3,dense 0.588 >= 0.450 and 3 shared term(s) >= 2
+answerable,test,POL-018-q2,True,0.4640815258026123,2,dense 0.464 >= 0.450 and 2 shared term(s) >= 2
+answerable,dev,POL-019-q1,False,0.4088856279850006,4,dense 0.409 < 0.450
+answerable,test,POL-019-q2,True,0.6025102138519287,3,dense 0.603 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,POL-020-q1,True,0.581760823726654,4,dense 0.582 >= 0.450 and 4 shared term(s) >= 2
+answerable,test,POL-020-q2,True,0.556965708732605,3,dense 0.557 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,POL-021-q1,True,0.6519492268562317,2,dense 0.652 >= 0.450 and 2 shared term(s) >= 2
+answerable,test,POL-021-q2,False,0.3698570132255554,2,dense 0.370 < 0.450
+answerable,dev,POL-022-q1,False,0.423930823802948,2,dense 0.424 < 0.450
+answerable,test,POL-022-q2,False,0.40743082761764526,2,dense 0.407 < 0.450
+answerable,dev,POL-025-q1,True,0.6951943635940552,4,dense 0.695 >= 0.450 and 4 shared term(s) >= 2
+answerable,test,POL-025-q2,True,0.6798220276832581,5,dense 0.680 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,POL-026-q1,False,0.24854159355163574,3,dense 0.249 < 0.450
+answerable,test,POL-026-q2,True,0.5366058945655823,7,dense 0.537 >= 0.450 and 7 shared term(s) >= 2
+answerable,dev,POL-027-q1,False,0.49776437878608704,1,only 1 shared term(s) < 2
+answerable,test,POL-027-q2,False,0.3891930878162384,3,dense 0.389 < 0.450
+answerable,dev,POL-028-q1,True,0.6566481590270996,7,dense 0.657 >= 0.450 and 7 shared term(s) >= 2
+answerable,test,POL-028-q2,True,0.49502867460250854,4,dense 0.495 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,POL-029-q1,False,0.3968639373779297,1,dense 0.397 < 0.450; only 1 shared term(s) < 2
+answerable,test,POL-029-q2,True,0.7341045141220093,9,dense 0.734 >= 0.450 and 9 shared term(s) >= 2
+answerable,dev,POL-030-q1,True,0.48448047041893005,6,dense 0.484 >= 0.450 and 6 shared term(s) >= 2
+answerable,test,POL-030-q2,True,0.5160973072052002,5,dense 0.516 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,POL-031-q1,True,0.48779892921447754,8,dense 0.488 >= 0.450 and 8 shared term(s) >= 2
+answerable,test,POL-031-q2,True,0.581716001033783,4,dense 0.582 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,POL-035-q1,False,0.35875850915908813,2,dense 0.359 < 0.450
+answerable,test,POL-035-q2,False,0.43466001749038696,2,dense 0.435 < 0.450
+answerable,dev,POL-036-q1,False,0.28632164001464844,6,dense 0.286 < 0.450
+answerable,test,POL-036-q2,True,0.5395881533622742,4,dense 0.540 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,POL-037-q1,True,0.5852267742156982,5,dense 0.585 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,POL-037-q2,True,0.4658888578414917,7,dense 0.466 >= 0.450 and 7 shared term(s) >= 2
+answerable,dev,POL-038-q1,True,0.506790041923523,6,dense 0.507 >= 0.450 and 6 shared term(s) >= 2
+answerable,test,POL-038-q2,True,0.5833877325057983,5,dense 0.583 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,POL-039-q1,False,0.46729138493537903,1,only 1 shared term(s) < 2
+answerable,test,POL-039-q2,True,0.6314144134521484,3,dense 0.631 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,POL-040-q1,False,0.2771046757698059,1,dense 0.277 < 0.450; only 1 shared term(s) < 2
+answerable,test,POL-040-q2,True,0.6738025546073914,2,dense 0.674 >= 0.450 and 2 shared term(s) >= 2
+answerable,dev,POL-041-q1,False,0.34513163566589355,2,dense 0.345 < 0.450
+answerable,test,POL-041-q2,True,0.5452081561088562,2,dense 0.545 >= 0.450 and 2 shared term(s) >= 2
+answerable,dev,POL-045-q1,True,0.5043052434921265,5,dense 0.504 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,POL-045-q2,False,0.5446881651878357,1,only 1 shared term(s) < 2
+answerable,dev,POL-046-q1,False,0.4175955653190613,4,dense 0.418 < 0.450
+answerable,test,POL-046-q2,True,0.5284664034843445,4,dense 0.528 >= 0.450 and 4 shared term(s) >= 2
+answerable,dev,POL-047-q1,True,0.773587703704834,4,dense 0.774 >= 0.450 and 4 shared term(s) >= 2
+answerable,test,POL-047-q2,True,0.7091230750083923,5,dense 0.709 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,POL-048-q1,True,0.5440331101417542,6,dense 0.544 >= 0.450 and 6 shared term(s) >= 2
+answerable,test,POL-048-q2,True,0.5266246795654297,3,dense 0.527 >= 0.450 and 3 shared term(s) >= 2
+answerable,dev,POL-049-q1,True,0.5832743048667908,5,dense 0.583 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,POL-049-q2,True,0.7705404758453369,7,dense 0.771 >= 0.450 and 7 shared term(s) >= 2
+answerable,dev,MULTI-01,True,0.6607112884521484,5,dense 0.661 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,MULTI-02,False,0.3645171523094177,4,dense 0.365 < 0.450
+answerable,dev,MULTI-03,True,0.5138696432113647,6,dense 0.514 >= 0.450 and 6 shared term(s) >= 2
+answerable,test,MULTI-04,True,0.6141833662986755,8,dense 0.614 >= 0.450 and 8 shared term(s) >= 2
+answerable,dev,MULTI-05,True,0.5222252011299133,4,dense 0.522 >= 0.450 and 4 shared term(s) >= 2
+answerable,test,MULTI-06,False,0.39236772060394287,6,dense 0.392 < 0.450
+answerable,dev,MULTI-07,True,0.5307868123054504,7,dense 0.531 >= 0.450 and 7 shared term(s) >= 2
+answerable,test,MULTI-08,False,0.43734073638916016,2,dense 0.437 < 0.450
+answerable,dev,MULTI-09,True,0.5981513261795044,3,dense 0.598 >= 0.450 and 3 shared term(s) >= 2
+answerable,test,MULTI-10,True,0.5840139389038086,5,dense 0.584 >= 0.450 and 5 shared term(s) >= 2
+answerable,dev,MULTI-11,True,0.5283130407333374,5,dense 0.528 >= 0.450 and 5 shared term(s) >= 2
+answerable,test,MULTI-12,True,0.46102309226989746,5,dense 0.461 >= 0.450 and 5 shared term(s) >= 2
+unanswerable,dev,OOC-01,False,0.27972686290740967,3,dense 0.280 < 0.450
+unanswerable,test,OOC-02,False,0.5232138633728027,1,only 1 shared term(s) < 2
+unanswerable,dev,OOC-03,False,0.4313482940196991,3,dense 0.431 < 0.450
+unanswerable,test,OOC-04,False,0.43065345287323,1,dense 0.431 < 0.450; only 1 shared term(s) < 2
+unanswerable,dev,OOC-05,False,0.3243376314640045,1,dense 0.324 < 0.450; only 1 shared term(s) < 2
+unanswerable,test,OOC-06,False,0.3066214323043823,2,dense 0.307 < 0.450
+unanswerable,dev,OOC-07,False,0.4314535856246948,4,dense 0.431 < 0.450
+unanswerable,test,OOC-08,False,0.41122496128082275,4,dense 0.411 < 0.450
+unanswerable,dev,OOC-09,False,0.35240453481674194,1,dense 0.352 < 0.450; only 1 shared term(s) < 2
+unanswerable,test,OOC-10,True,0.4994286000728607,2,dense 0.499 >= 0.450 and 2 shared term(s) >= 2
+unanswerable,dev,OOC-11,False,0.312831848859787,4,dense 0.313 < 0.450
+unanswerable,test,OOC-12,False,0.3177640736103058,3,dense 0.318 < 0.450
+unanswerable,dev,OOC-13,False,0.4474771320819855,2,dense 0.447 < 0.450
+unanswerable,test,OOC-14,False,0.3825191855430603,2,dense 0.383 < 0.450
+unanswerable,dev,OOC-15,False,0.2642475366592407,1,dense 0.264 < 0.450; only 1 shared term(s) < 2
+unanswerable,test,OOC-16,False,0.5043033361434937,1,only 1 shared term(s) < 2
+unanswerable,dev,OOC-17,False,0.4468804895877838,4,dense 0.447 < 0.450
+unanswerable,test,OOC-18,False,0.41447025537490845,3,dense 0.414 < 0.450
+unanswerable,dev,OOC-19,False,0.4279401898384094,1,dense 0.428 < 0.450; only 1 shared term(s) < 2
+unanswerable,test,OOC-20,False,0.35869187116622925,1,dense 0.359 < 0.450; only 1 shared term(s) < 2
+unanswerable,dev,OOC-21,False,0.5492599010467529,1,only 1 shared term(s) < 2
+unanswerable,test,OOC-22,False,0.14977920055389404,3,dense 0.150 < 0.450
+unanswerable,dev,OOC-23,False,0.3499324917793274,2,dense 0.350 < 0.450
+unanswerable,test,OOC-24,False,0.4121030569076538,2,dense 0.412 < 0.450
+unanswerable,dev,OOC-25,False,0.39347559213638306,3,dense 0.393 < 0.450
+unanswerable,test,OOC-26,False,0.1455906331539154,1,dense 0.146 < 0.450; only 1 shared term(s) < 2
+unanswerable,dev,OOC-27,False,0.31098872423171997,3,dense 0.311 < 0.450
+unanswerable,test,OOC-28,False,0.2350223958492279,0,dense 0.235 < 0.450; only 0 shared term(s) < 2
+unanswerable,dev,OOC-29,False,0.42557376623153687,2,dense 0.426 < 0.450
+unanswerable,test,OOC-30,False,0.15535038709640503,1,dense 0.155 < 0.450; only 1 shared term(s) < 2

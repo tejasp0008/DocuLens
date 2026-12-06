@@ -1,0 +1,3 @@
+extractor,model,doc_type,n_fields,n_answered,n_correct,precision,recall,f1,normalised_recall,answer_rate,hallucination_rate,n_hallucinated
+llm,openai/gpt-oss-20b,claim_form,130.0,130.0,102.0,0.7846153846153846,0.7846153846153846,0.7846153846153847,0.8076923076923077,1.0,0.0,0.0
+llm,openai/gpt-oss-20b,invoice,120.0,120.0,91.0,0.7583333333333333,0.7583333333333333,0.7583333333333333,0.7583333333333333,1.0,0.0,0.0

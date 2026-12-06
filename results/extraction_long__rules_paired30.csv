@@ -1,0 +1,751 @@
+doc_id,doc_type,split,degradation,level,ocr_source,extractor,model,schema_mode,field_key,truth_value,predicted_value,answered,exact,normalised,grounded,hallucinated,confidence
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,policy_number,POL-DL-2022-236097,POL-DL-2022-236097,True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,claim_number,CLM/2024/0488171,CLMW/2024/0488171,True,False,False,True,False,0.4
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,claim_date,23/04/2026,24/04/2026,True,False,False,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,policy_type,Private Car Comprehensive,Pnvate Car Comprehensive,True,False,False,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,insured_name,Patrick Raghavan,Patnck Raghavan,True,False,False,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,contact_number,+91 6786328172,+91 6786328172,True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,email,ayush31@andra.net,ayush31@andra net,True,False,False,True,False,0.4
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,address_line,"69/655, Nigam Zila","69/655, Nigam Zila",True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,city,Tadipatri,Tadipatn,True,False,False,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,state,Goa,Goa,True,True,True,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,pincode,819145,819145,True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,vehicle_registration,MH 07 FS 5964,MH 07 FS 5964,True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,vehicle_make,Mahindra,Mahindra,True,True,True,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,vehicle_model,Bolero,Bolero,True,True,True,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,manufacture_year,2021,2021,True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,engine_number,64364586F,64364586F,True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,accident_date,30/08/2025,30/08/2025,True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,accident_place,"Ramagundam, Arunachal Pradesh","Ramagundam, Arunachal Pradesh",True,True,True,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,nature_of_loss,Side door dent and panel scratch,Side door dent and panel scratch,True,True,True,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,estimated_loss,"INR 2,80,640.69","INR 2,80,640",True,False,False,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,claim_amount,"INR 2,55,224.70","INR 2,55,224",True,False,False,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,survey_status,Surveyed - Approved,Surveyed - Approved,True,True,True,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,surveyor_name,Libni Char,Libni Char,True,True,True,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,declaration_place,Fatehpur,Fatehpur,True,True,True,True,False,0.75
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,declaration_date,04/10/2026,04/10/2026,True,True,True,True,False,0.95
+doc_003,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,declaration_signatory,Kalpit Kuruvilla,Kalpit Kuruvilla,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,policy_number,POL-DL-2022-236097,POL-DL-2022-236097,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,claim_number,CLM/2024/0488171,CLM/2024/0488171,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,claim_date,23/04/2026,23/04/2026,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,policy_type,Private Car Comprehensive,Private Car Comprehensive,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,insured_name,Patrick Raghavan,Patrick Raghavan,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,contact_number,+91 6786328172,+91 6786328172,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,email,ayush31@andra.net,ayush31@andra.net,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,address_line,"69/655, Nigam Zila","69/655,Nigam Zila",True,False,False,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,city,Tadipatri,Tadipatri,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,state,Goa,Goa,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,pincode,819145,819145,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,vehicle_registration,MH 07 FS 5964,MH07FS5964,True,False,False,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,vehicle_make,Mahindra,Mahindra,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,vehicle_model,Bolero,Bolero,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,manufacture_year,2021,2021,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,engine_number,64364586F,64364586F,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,accident_date,30/08/2025,30/08/2025,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,accident_place,"Ramagundam, Arunachal Pradesh","Ramagundam,Arunachal Pradesh",True,False,False,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,nature_of_loss,Side door dent and panel scratch,Side door dent and panel scratch,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,estimated_loss,"INR 2,80,640.69","INR2,80,640.69",True,False,False,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,claim_amount,"INR 2,55,224.70","INR2,55,224.70",True,False,False,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,survey_status,Surveyed - Approved,Surveyed-Approved,True,False,False,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,surveyor_name,Libni Char,Libni Char,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,declaration_place,Fatehpur,Fatehpur,True,True,True,True,False,0.75
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,declaration_date,04/10/2026,04/10/2026,True,True,True,True,False,0.95
+doc_003,claim_form,test,noise,1,paddleocr_raw,rules,,,declaration_signatory,Kalpit Kuruvilla,Kalpit Kuruvilla,True,True,True,True,False,0.75
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,invoice_number,INV/2026/33742,INV/2026/33742,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,invoice_date,17/03/2026,17/03/2026,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,gstin,02QMMTB6857V2ZA,02QMMTB6857V2ZA,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,workshop_address,"79/54, Raju Circle","79/54, Raju Circle",True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,workshop_city,Tadepalligudem,Tadepalligudem,True,True,True,True,False,0.75
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,customer_name,Omya Bajwa,Omya Bajwa,True,True,True,True,False,0.75
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,contact_number,+91 7674632919,+91 7674632919,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,policy_number,POL-PB-2023-009580,POL-PB-2023-009580,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,claim_number,CLM/2024/9522215,CLM/2024/9522215,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD.,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,vehicle_registration,TN 16 SS 6883,TN 16 SS 6883,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,vehicle_make_model,Tata Motors Altroz,Tata Motors Altroz,True,True,True,True,False,0.75
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,odometer_km,64651 km,64651 km,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,labour_charges,"INR 5,597.55","INR 5,597.55",True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,parts_cost,"INR 2,92,266.58","INR 2,92",True,False,False,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,subtotal,"INR 2,97,864.13",INR 2.97,True,False,False,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,cgst,"INR 26,807.77","INR 26,807.77",True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,sgst,"INR 26,807.77","INR 26,807",True,False,False,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,total_amount,"INR 3,51,479.67","INR 3,51,479",True,False,False,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,payment_mode,NEFT,NEFT,True,True,True,True,False,0.75
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,authorised_by,Aadi Lalla,Aadi Lalla,True,True,True,True,False,0.75
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,warranty_months,12 months,12 months,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,delivery_date,24/11/2026,24/11/2026,True,True,True,True,False,0.95
+doc_006,invoice,test,noise,3,tesseract_pipeline_full,rules,,,service_advisor,Aditya Mutti,Aditya Mutt,True,False,False,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,policy_number,POL-GJ-2025-983906,POL-GJ-2025-983906,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,claim_number,CLM/2023/7312478,CLM/2023/7312478,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,claim_date,22/01/2026,22/01/2026,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,policy_type,Private Car Comprehensive,Private Car Comprehensive,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,insured_name,Yashasvi Hans,Yashasvi Hans,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,contact_number,+91 6998230012,+91 6998230012,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,email,mohammedchokshi@yahoo.com,mohammedchokshi@yahoo com,True,False,False,True,False,0.4
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,address_line,"888, Sodhi Street","888, Sodhi Street",True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,city,Bhopal,Bhopal,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,state,Assam,Assam,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,pincode,127220,127220,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,vehicle_registration,KA 32 WH 4572,KA 32 WH 4572,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,vehicle_make,Honda,Honda,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,vehicle_model,WR-V,WR-V,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,manufacture_year,2020,2020,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,engine_number,78261190C,78261190C,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,accident_date,09/12/2025,09/12/2025,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,accident_place,"Sonipat, Tamil Nadu","Sonipat, Tamil Nadu",True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,nature_of_loss,Windscreen crack,Windscreen crack,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,estimated_loss,"INR 1,73,388.16","INR 1,73,388",True,False,False,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,claim_amount,"INR 1,50,910.88","INR 1,50,910",True,False,False,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,survey_status,Surveyed - Approved,Surveyed - Approved,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,surveyor_name,Girish Khare,Girish Khare,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,declaration_place,Bilaspur,Bilaspur,True,True,True,True,False,0.75
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,declaration_date,14/07/2026,14/07/2026,True,True,True,True,False,0.95
+doc_007,claim_form,test,lowlight,1,tesseract_pipeline_full,rules,,,declaration_signatory,Lakshit Pandey,Lakshit Pandey,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,policy_number,POL-GJ-2025-983906,POL-GJ-2025-983906,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,claim_number,CLM/2023/7312478,CLM/2023/7312478,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,claim_date,22/01/2026,22/01/2026,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,policy_type,Private Car Comprehensive,Private Car Comprehensive,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,insured_name,Yashasvi Hans,Yashasvi Hans,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,contact_number,+91 6998230012,+91 6998230012,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,email,mohammedchokshi@yahoo.com,mohammedchokshi@yahoo com,True,False,False,True,False,0.4
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,address_line,"888, Sodhi Street","888, Sodhi Street",True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,city,Bhopal,Bhopal,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,state,Assam,Assam,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,pincode,127220,127220,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,vehicle_registration,KA 32 WH 4572,KA 32 WH 4572,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,vehicle_make,Honda,Honda,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,vehicle_model,WR-V,,False,False,False,False,False,0.0
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,manufacture_year,2020,2020,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,engine_number,78261190C,78261190C,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,accident_date,09/12/2025,09/12/2025,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,accident_place,"Sonipat, Tamil Nadu",Sonipat. Tamil Nadu,True,False,False,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,nature_of_loss,Windscreen crack,Windscreen crack,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,estimated_loss,"INR 1,73,388.16",INR 1.73,True,False,False,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,claim_amount,"INR 1,50,910.88","INR 1,50,910",True,False,False,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,survey_status,Surveyed - Approved,Surveyed - Approved,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,surveyor_name,Girish Khare,Girish Khare,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,declaration_place,Bilaspur,Bilaspur,True,True,True,True,False,0.75
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,declaration_date,14/07/2026,14/07/2026,True,True,True,True,False,0.95
+doc_007,claim_form,test,none,0,paddleocr_pipeline_full,rules,,,declaration_signatory,Lakshit Pandey,Lakshit Pandey,True,True,True,True,False,0.75
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,invoice_number,INV/2025/89111,INV/2025/89111,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,invoice_date,03/12/2025,03/12/2025,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,gstin,03BYXIE7451X9ZQ,03BYXIE7451X9ZQ,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,workshop_address,"H.No. 588, Basu Nagar","H.No. 588, Basu Nagar",True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,workshop_city,Bhatpara,Bhatpara,True,True,True,True,False,0.75
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,customer_name,Chakradev Thaman,Chakradev Thaman,True,True,True,True,False,0.75
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,contact_number,+91 7490873862,+91 7490873862,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,policy_number,POL-GJ-2023-389220,POL-GJ-2023-389220,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,claim_number,CLM/2025/0511145,CLM/2025/0511145,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,insurer_name,BHARAT GENERAL INSURANCE CO. LTD.,BHARAT GENERAL INSURANCE CO. LTD,True,False,False,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,vehicle_registration,PB 09 DP 7161,PB 09 DP 7161,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,vehicle_make_model,Maruti Suzuki Dzire,Maruti Suzuki Dzire,True,True,True,True,False,0.75
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,odometer_km,95142 km,95142 km,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,labour_charges,"INR 24,066.52","INR 24,066.52",True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,parts_cost,"INR 59,936.41",INR 59.93,True,False,False,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,subtotal,"INR 84,002.93","INR 84,002.93",True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,cgst,"INR 7,560.26","INR 7,560.26",True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,sgst,"INR 7,560.26","INR 7,560.26",True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,total_amount,"INR 99,123.46","INR 99,123.46",True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,payment_mode,UPI,UPI,True,True,True,True,False,0.75
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,authorised_by,Bhavika Prabhu,Bhavika Prabhu,True,True,True,True,False,0.75
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,warranty_months,24 months,24 months,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,delivery_date,30/04/2026,30/04/2026,True,True,True,True,False,0.95
+doc_008,invoice,test,lowlight,3,paddleocr_raw,rules,,,service_advisor,Lakshit Char,Lakshit Char,True,True,True,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,policy_number,POL-PB-2022-804156,,False,False,False,False,False,0.0
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,claim_number,CLM/2024/1429219,CLAv2024/1429219,True,False,False,True,False,0.4
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,claim_date,09/02/2026,,False,False,False,False,False,0.0
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,policy_type,Commercial Vehicle Package,Commercal Vehicle Package,True,False,False,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,insured_name,Urvashi Narayan,Urvashu Narayan,True,False,False,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,contact_number,+91 8040117504,+91 8040117504,True,True,True,True,False,0.95
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,email,udarsh81@palan.com,udarsh81@palan com,True,False,False,True,False,0.4
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,address_line,"315, Sanghvi",315. Sanghvi,True,False,False,True,False,0.4
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,city,Rajkot,Rajkot,True,True,True,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,state,Tamil Nadu,Tamd Nadu,True,False,False,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,pincode,603546,603546,True,True,True,True,False,0.95
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,vehicle_registration,HR 36 CE 6688,HR 36 CE 6688,True,True,True,True,False,0.95
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,vehicle_make,Mahindra,Scorpio-N,True,False,False,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,vehicle_model,Scorpio-N,2017,True,False,False,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,manufacture_year,2017,528609070,True,False,False,True,False,0.4
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,engine_number,52860907D,DETAILS,True,False,False,True,False,0.95
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,accident_date,02/11/2025,Kollam. Aanipur,True,False,False,True,False,0.4
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,accident_place,"Kollam, Manipur",Rear-end colision damage,True,False,False,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,nature_of_loss,Rear-end collision damage,1NR 4.56.630 34,True,False,False,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,estimated_loss,"INR 4,56,630.34",INR 3.73,True,False,False,True,False,0.95
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,claim_amount,"INR 3,73,663.51",Surveyed - Approved,True,False,False,True,False,0.4
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,survey_status,Surveyed - Approved,Taver Date,True,False,False,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,surveyor_name,Triveni Date,,False,False,False,False,False,0.0
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,declaration_place,Bhagalpur,Bhagalpur,True,True,True,True,False,0.75
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,declaration_date,20/05/2026,20/05/2026,True,True,True,True,False,0.95
+doc_009,claim_form,test,blur,3,paddleocr_pipeline_full,rules,,,declaration_signatory,Nisha Dalal,Nsha Oalal,True,False,False,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,policy_number,POL-PB-2022-804156,POL-PB-2022-804156,True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,claim_number,CLM/2024/1429219,CLM/2024/1429219,True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,claim_date,09/02/2026,09/02/2026,True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,policy_type,Commercial Vehicle Package,Commercial Vehicle Package,True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,insured_name,Urvashi Narayan,Urvashi Narayan,True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,contact_number,+91 8040117504,+91 8040117504,True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,email,udarsh81@palan.com,udarsh81@palan com,True,False,False,True,False,0.4
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,address_line,"315, Sanghvi","315, Sanghvi",True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,city,Rajkot,Rajkot,True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,state,Tamil Nadu,Tamil Nadu,True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,pincode,603546,603546,True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,vehicle_registration,HR 36 CE 6688,HR 36 CE 6688,True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,vehicle_make,Mahindra,Scorpio-N,True,False,False,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,vehicle_model,Scorpio-N,2017,True,False,False,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,manufacture_year,2017,52860907D,True,False,False,True,False,0.4
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,engine_number,52860907D,DETAILS,True,False,False,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,accident_date,02/11/2025,02/11/2025,True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,accident_place,"Kollam, Manipur","Kollam, Manipur",True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,nature_of_loss,Rear-end collision damage,Rear-end collision damage,True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,estimated_loss,"INR 4,56,630.34","INR 4,56,630.34",True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,claim_amount,"INR 3,73,663.51","INR 3,73,663.51",True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,survey_status,Surveyed - Approved,Surveyed - Approved,True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,surveyor_name,Triveni Date,Triveni Date,True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,declaration_place,Bhagalpur,Bhagalpur,True,True,True,True,False,0.75
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,declaration_date,20/05/2026,20/05/2026,True,True,True,True,False,0.95
+doc_009,claim_form,test,jpeg,1,paddleocr_pipeline_full,rules,,,declaration_signatory,Nisha Dalal,Nisha Dalal,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,policy_number,POL-PB-2022-804156,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,claim_number,CLM/2024/1429219,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,claim_date,09/02/2026,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,policy_type,Commercial Vehicle Package,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,insured_name,Urvashi Narayan,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,contact_number,+91 8040117504,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,email,udarsh81@palan.com,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,address_line,"315, Sanghvi",,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,city,Rajkot,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,state,Tamil Nadu,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,pincode,603546,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,vehicle_registration,HR 36 CE 6688,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,vehicle_make,Mahindra,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,vehicle_model,Scorpio-N,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,manufacture_year,2017,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,engine_number,52860907D,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,accident_date,02/11/2025,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,accident_place,"Kollam, Manipur",,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,nature_of_loss,Rear-end collision damage,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,estimated_loss,"INR 4,56,630.34",,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,claim_amount,"INR 3,73,663.51",,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,survey_status,Surveyed - Approved,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,surveyor_name,Triveni Date,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,declaration_place,Bhagalpur,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,declaration_date,20/05/2026,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,2,tesseract_raw,rules,,,declaration_signatory,Nisha Dalal,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,policy_number,POL-PB-2022-804156,POL-PB-2022-804156,True,True,True,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,claim_number,CLM/2024/1429219,CLM/2024/1429219,True,True,True,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,claim_date,09/02/2026,09/02/2026,True,True,True,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,policy_type,Commercial Vehicle Package,Commercial Vehicle Package,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,insured_name,Urvashi Narayan,Urvashi Narayan,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,contact_number,+91 8040117504,+91 8040117504,True,True,True,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,email,udarsh81@palan.com,udarsh81@palan com,True,False,False,True,False,0.4
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,address_line,"315, Sanghvi","315, Sanghvi",True,True,True,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,city,Rajkot,Rajkot,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,state,Tamil Nadu,Tamil Nadu,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,pincode,603546,603546,True,True,True,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,vehicle_registration,HR 36 CE 6688,HR 36 CE 6688,True,True,True,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,vehicle_make,Mahindra,Mahindra,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,vehicle_model,Scorpio-N,2017,True,False,False,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,manufacture_year,2017,52860907D,True,False,False,True,False,0.4
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,engine_number,52860907D,DETAILS,True,False,False,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,accident_date,02/11/2025,,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,accident_place,"Kollam, Manipur","Kollam, Manipur",True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,nature_of_loss,Rear-end collision damage,Rear-end collision damage,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,estimated_loss,"INR 4,56,630.34","INR 4,56,630",True,False,False,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,claim_amount,"INR 3,73,663.51",,False,False,False,False,False,0.0
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,survey_status,Surveyed - Approved,Surveyed - Approved,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,surveyor_name,Triveni Date,Triveni Date,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,declaration_place,Bhagalpur,Bhagalpur,True,True,True,True,False,0.75
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,declaration_date,20/05/2026,20/05/2026,True,True,True,True,False,0.95
+doc_009,claim_form,test,lowlight,3,paddleocr_pipeline_full,rules,,,declaration_signatory,Nisha Dalal,,False,False,False,False,False,0.0
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,policy_number,POL-TS-2022-741696,poL-TS-2022-74169,True,False,False,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,claim_number,CLM/2023/1585588,cumii202311586588,True,False,False,True,False,0.4
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,claim_date,25/10/2026,9511012026,True,False,False,True,False,0.4
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,policy_type,Private Car Own Damage,Private car Own Damage,True,False,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,insured_name,Charvi Salvi,Charvi Salvi,True,True,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,contact_number,+91 9919086200,+91 9919086200,True,True,True,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,email,prasadekansh@kumer-johal.com,rsovexarsh@XuTer NT,True,False,False,True,False,0.4
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,address_line,"H.No. 982, Balasubramanian Marg","H.No. 982, Balasubramanian Marg",True,True,True,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,city,Kharagpur,Kharagpur,True,True,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,state,Haryana,Haryana,True,True,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,pincode,193837,493837,True,False,False,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,vehicle_registration,UP 42 JU 4395,UP 42 Ju 4395,True,False,True,True,False,0.4
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,vehicle_make,Honda,Honda,True,True,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,vehicle_model,City,City,True,True,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,manufacture_year,2024,2024,True,True,True,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,engine_number,86870002D,6870002D,True,False,False,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,accident_date,06/10/2026,06/ 40/2026,True,False,False,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,accident_place,"Kharagpur, Chhattisgarh","Kharagpur chhattisa""h",True,False,False,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,nature_of_loss,Front bumper and headlamp damage,Front bumper and headlamp damage,True,True,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,estimated_loss,"INR 14,027.60","INR 44,027",True,False,False,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,claim_amount,"INR 12,573.47","INR 42,513.47",True,False,False,True,False,0.95
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,survey_status,Pending Survey,Pending survey,True,False,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,surveyor_name,Tanish Vohra,Tanish vonra,True,False,False,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,declaration_place,Jhansi,Jhansi,True,True,True,True,False,0.75
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,declaration_date,12/10/2026,421012026,True,False,False,True,False,0.4
+doc_015,claim_form,test,skew,3,tesseract_raw,rules,,,declaration_signatory,Jalsa Ahluwalia,Jalsa aniuwalia,True,False,False,True,False,0.75
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,invoice_number,INV/2026/39311,INV/2026/3931,True,False,False,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,invoice_date,30/01/2026,30/01/2026,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,gstin,32WAVTA7945M9ZJ,32WAVTA7945M9ZJ,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,workshop_address,"H.No. 240, Anne","H.No. 240, Anne",True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,workshop_city,Burhanpur,Burhanpur,True,True,True,True,False,0.75
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,customer_name,Chameli Dugar,Chameli Dugar,True,True,True,True,False,0.75
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,contact_number,+91 7088190546,+91 7088190546,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,policy_number,POL-UP-2024-184967,POL-UP-2024-184967,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,claim_number,CLM/2022/1696927,CLM/2022/1696927,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD.,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,vehicle_registration,HR 03 LK 2443,HR 03 LK 2443,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,vehicle_make_model,Hyundai i20,Hyundai i20,True,True,True,True,False,0.75
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,odometer_km,51879 km,51879 km,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,labour_charges,"INR 7,044.83","INR 7,044.83",True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,parts_cost,"INR 2,42,916.02","INR 2,42,916.02",True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,subtotal,"INR 2,49,960.85","INR 2,49,960.85",True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,cgst,"INR 22,496.48","INR 22,496.48",True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,sgst,"INR 22,496.48","INR 22,496.48",True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,total_amount,"INR 2,94,953.80","INR 2,94,953.80",True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,payment_mode,NEFT,NEFT,True,True,True,True,False,0.75
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,authorised_by,Patrick Vora,Patrick Vora,True,True,True,True,False,0.75
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,warranty_months,3 months,3 months,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,delivery_date,10/11/2026,10/11/2026,True,True,True,True,False,0.95
+doc_018,invoice,test,lowlight,1,tesseract_raw,rules,,,service_advisor,Kashish Baria,Kashish Baria,True,True,True,True,False,0.75
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,invoice_number,INV/2026/39311,INV/2026/39311,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,invoice_date,30/01/2026,30/01/2026,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,gstin,32WAVTA7945M9ZJ,32WAVTA7945M9ZJ,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,workshop_address,"H.No. 240, Anne","HWNo 240, Anne",True,False,False,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,workshop_city,Burhanpur,Burhanpur,True,True,True,True,False,0.75
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,customer_name,Chameli Dugar,Chameli Dugar,True,True,True,True,False,0.75
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,contact_number,+91 7088190546,+91 7088190546,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,policy_number,POL-UP-2024-184967,POL-UP-2024- 184967,True,False,False,True,False,0.4
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,claim_number,CLM/2022/1696927,CLM/2022/1696927,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD,True,False,False,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,vehicle_registration,HR 03 LK 2443,HR 03 LK 2443,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,vehicle_make_model,Hyundai i20,Hyundai 120,True,False,False,True,False,0.75
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,odometer_km,51879 km,51879 km,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,labour_charges,"INR 7,044.83","INR 7,044",True,False,False,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,parts_cost,"INR 2,42,916.02","INR 2,42,916",True,False,False,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,subtotal,"INR 2,49,960.85","INR 249,960",True,False,False,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,cgst,"INR 22,496.48","INR 22,496",True,False,False,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,sgst,"INR 22,496.48","INR 22,496",True,False,False,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,total_amount,"INR 2,94,953.80","INR 2,94,953",True,False,False,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,payment_mode,NEFT,NEFT,True,True,True,True,False,0.75
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,authorised_by,Patrick Vora,Patrick Vora,True,True,True,True,False,0.75
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,warranty_months,3 months,3 months,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,delivery_date,10/11/2026,10/11/2026,True,True,True,True,False,0.95
+doc_018,invoice,test,noise,2,tesseract_pipeline_full,rules,,,service_advisor,Kashish Baria,Kashish Baria,True,True,True,True,False,0.75
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,invoice_number,INV/2026/42997,INV/2026/42997,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,invoice_date,17/07/2026,17/07/2026,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,gstin,29ZZRNO7018S9ZK,29ZZRNO7018S92K,True,False,False,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,workshop_address,"195, Sachdeva Path","195, Sachdeva Path",True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,workshop_city,Haldia,Haldia,True,True,True,True,False,0.75
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,customer_name,Zilmil Nagi,Zilmil Nagi,True,True,True,True,False,0.75
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,contact_number,+91 9583580345,+91 9583580345,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,policy_number,POL-WB-2020-432222,POL-WB-2020-432222,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,claim_number,CLM/2025/1079590,CLM/2025/1079590,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD.,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,vehicle_registration,GJ 10 GE 6080,GJ 10 GE 6080,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,vehicle_make_model,Toyota Fortuner,Toyota Fortuner,True,True,True,True,False,0.75
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,odometer_km,183043 km,183043 km,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,labour_charges,"INR 3,944.12","INR 3,944.12",True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,parts_cost,"INR 89,511.08","INR 89,511",True,False,False,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,subtotal,"INR 93,455.20","INR 93,455",True,False,False,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,cgst,"INR 8,410.97","INR 8,410",True,False,False,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,sgst,"INR 8,410.97","INR 8,410",True,False,False,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,total_amount,"INR 1,10,277.14","INR 1,10,277.14",True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,payment_mode,Cashless Settlement,Cashless Settlement,True,True,True,True,False,0.75
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,authorised_by,Lucky Sachar,Lucky Sachar,True,True,True,True,False,0.75
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,warranty_months,6 months,6 months,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,delivery_date,09/12/2026,09/12/2026,True,True,True,True,False,0.95
+doc_028,invoice,test,jpeg,2,tesseract_pipeline_full,rules,,,service_advisor,Oeshi Mangat,Oeshi Mangat,True,True,True,True,False,0.75
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,invoice_number,INV/2026/42997,INV/2026/42997,True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,invoice_date,17/07/2026,17/07/2026,True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,gstin,29ZZRNO7018S9ZK,29ZZRNO7018S9ZK,True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,workshop_address,"195, Sachdeva Path","195, Sachdeva Path",True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,workshop_city,Haldia,Haldia,True,True,True,True,False,0.75
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,customer_name,Zilmil Nagi,Zilmil Nagi,True,True,True,True,False,0.75
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,contact_number,+91 9583580345,+91 9583580345,True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,policy_number,POL-WB-2020-432222,POL-WB-2020-432222,True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,claim_number,CLM/2025/1079590,CLM/2025/1079590,True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD,True,False,False,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,vehicle_registration,GJ 10 GE 6080,GJ 10GE 6080,True,False,False,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,vehicle_make_model,Toyota Fortuner,Toyota Fortuner,True,True,True,True,False,0.75
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,odometer_km,183043 km,183043km,True,False,False,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,labour_charges,"INR 3,944.12","INR3,944.12",True,False,False,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,parts_cost,"INR 89,511.08","INR89,511.08",True,False,False,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,subtotal,"INR 93,455.20","INR93,455.20",True,False,False,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,cgst,"INR 8,410.97",,False,False,False,False,False,0.0
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,sgst,"INR 8,410.97",,False,False,False,False,False,0.0
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,total_amount,"INR 1,10,277.14","INR1,10,277.14",True,False,False,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,payment_mode,Cashless Settlement,Cashless Settlement,True,True,True,True,False,0.75
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,authorised_by,Lucky Sachar,Lucky Sachar,True,True,True,True,False,0.75
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,warranty_months,6 months,6 months,True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,delivery_date,09/12/2026,09/12/2026,True,True,True,True,False,0.95
+doc_028,invoice,test,noise,1,paddleocr_raw,rules,,,service_advisor,Oeshi Mangat,Oeshi Mangat,True,True,True,True,False,0.75
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,invoice_number,INV/2026/42997,INV/2026/42997,True,True,True,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,invoice_date,17/07/2026,17/07/2026,True,True,True,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,gstin,29ZZRNO7018S9ZK,29ZZRNO7018S9ZK,True,True,True,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,workshop_address,"195, Sachdeva Path","195, Sachdeva Path",True,True,True,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,workshop_city,Haldia,Haldia,True,True,True,True,False,0.75
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,customer_name,Zilmil Nagi,+91 9583580345,True,False,False,True,False,0.75
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,contact_number,+91 9583580345,POL-WB-2020-432222,True,False,False,True,False,0.4
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,policy_number,POL-WB-2020-432222,CLM/2025/1079590,True,False,False,True,False,0.4
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,claim_number,CLM/2025/1079590,,False,False,False,False,False,0.0
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD,True,False,False,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,vehicle_registration,GJ 10 GE 6080,GJ 10 GE 6080,True,True,True,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,vehicle_make_model,Toyota Fortuner,183043 km,True,False,False,True,False,0.75
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,odometer_km,183043 km,,False,False,False,False,False,0.0
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,labour_charges,"INR 3,944.12","INR 89,511.08",True,False,False,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,parts_cost,"INR 89,511.08","INR 93,455.20",True,False,False,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,subtotal,"INR 93,455.20","INR 8,410.97",True,False,False,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,cgst,"INR 8,410.97","INR 8,410.97",True,True,True,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,sgst,"INR 8,410.97","INR 1,10,277.14",True,False,False,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,total_amount,"INR 1,10,277.14",Cashless Settlement,True,False,False,True,False,0.4
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,payment_mode,Cashless Settlement,Lucky Sachar,True,False,False,True,False,0.75
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,authorised_by,Lucky Sachar,,False,False,False,False,False,0.0
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,warranty_months,6 months,6 months,True,True,True,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,delivery_date,09/12/2026,09/12/2026,True,True,True,True,False,0.95
+doc_028,invoice,test,skew,1,paddleocr_raw,rules,,,service_advisor,Oeshi Mangat,Oeshi Mangat,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,policy_number,POL-MH-2022-882989,POL-MH-2022-882989,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,claim_number,CLM/2023/4724989,CLM/2023/4724989,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,claim_date,17/10/2026,17/10/2026,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,policy_type,Private Car Own Damage,Private Car Own Damage,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,insured_name,Chameli Bera,Chameli Bera,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,contact_number,+91 8875729058,+918875729058,True,False,False,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,email,baghyawatimitra@yahoo.com,baghyawatimitra@yahoo.com,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,address_line,"154, Natarajan Ganj","154,Natarajan Ganj",True,False,False,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,city,Chennai,Chennai,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,state,Sikkim,Sikkim,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,pincode,996358,996358,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,vehicle_registration,TN 06 LK 4726,TN06LK4726,True,False,False,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,vehicle_make,Tata Motors,Tata Motors,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,vehicle_model,Harrier,Harrier,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,manufacture_year,2024,2024,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,engine_number,81496499A,81496499A,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,accident_date,03/08/2025,03/08/2025,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,accident_place,"Nagpur, Assam",,False,False,False,False,False,0.0
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,nature_of_loss,Front bumper and headlamp damage,Front bumper and headlamp damage,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,estimated_loss,"INR 2,50,880.49","INR2,50,880.49",True,False,False,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,claim_amount,"INR 1,94,184.65","INR1,94184.65",True,False,False,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,survey_status,Pending Survey,Pending Survey,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,surveyor_name,Max Chaudhry,Max Chaudhry,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,declaration_place,Chandigarh,Chandigarh,True,True,True,True,False,0.75
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,declaration_date,12/07/2026,12/07/2026,True,True,True,True,False,0.95
+doc_035,claim_form,test,jpeg,2,paddleocr_raw,rules,,,declaration_signatory,Henry Varghese,Henry Varghese,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,policy_number,POL-MH-2022-882989,POL-MH-2022-882989,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,claim_number,CLM/2023/4724989,CLM/2023/4724989,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,claim_date,17/10/2026,17/10/2026,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,policy_type,Private Car Own Damage,Private Car Own Damage,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,insured_name,Chameli Bera,Chamel Bera,True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,contact_number,+91 8875729058,+91 8875729058,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,email,baghyawatimitra@yahoo.com,baghyawatimitra@yahoo.com,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,address_line,"154, Natarajan Ganj","154, Natarajan Ganj",True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,city,Chennai,Chennai,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,state,Sikkim,Sikkim,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,pincode,996358,996358,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,vehicle_registration,TN 06 LK 4726,TN 06 LK 4726,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,vehicle_make,Tata Motors,Tata Motors,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,vehicle_model,Harrier,Harrier,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,manufacture_year,2024,2024,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,engine_number,81496499A,81496499A,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,accident_date,03/08/2025,03/08/2025,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,accident_place,"Nagpur, Assam","Nagpur, Assam",True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,nature_of_loss,Front bumper and headlamp damage,Front bumper and headlamp damage,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,estimated_loss,"INR 2,50,880.49","INR 2,50,880",True,False,False,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,claim_amount,"INR 1,94,184.65","INR 1,94,184",True,False,False,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,survey_status,Pending Survey,Pending Survey,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,surveyor_name,Max Chaudhry,Max Chaudhry,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,declaration_place,Chandigarh,Chandigarh,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,declaration_date,12/07/2026,12/07/2026,True,True,True,True,False,0.95
+doc_035,claim_form,test,skew,1,tesseract_pipeline_full,rules,,,declaration_signatory,Henry Varghese,Henry Varghese,True,True,True,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,policy_number,POL-MH-2022-882989,17/10/2026,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,claim_number,CLM/2023/4724989,Private Car Own Damage,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,claim_date,17/10/2026,,False,False,False,False,False,0.0
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,policy_type,Private Car Own Damage,Chameli Bera,True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,insured_name,Chameli Bera,baghyawatimitra@yahoo.com,True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,contact_number,+91 8875729058,"154, Natarajan Ganj",True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,email,baghyawatimitra@yahoo.com,Chennai,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,address_line,"154, Natarajan Ganj",Sikkim,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,city,Chennai,996358,True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,state,Sikkim,,False,False,False,False,False,0.0
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,pincode,996358,TN 06 LK 4726,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,vehicle_registration,TN 06 LK 4726,Tata Motors,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,vehicle_make,Tata Motors,2024,True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,vehicle_model,Harrier,81496499A,True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,manufacture_year,2024,,False,False,False,False,False,0.0
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,engine_number,81496499A,03/08/2025,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,accident_date,03/08/2025,Front bumper and headlamp damage.,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,accident_place,"Nagpur, Assam","INR 2,50,880.49",True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,nature_of_loss,Front bumper and headlamp damage,"INR 1,94,184.65",True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,estimated_loss,"INR 2,50,880.49",Pending Survey,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,claim_amount,"INR 1,94,184.65",Max Chaudhry,True,False,False,True,False,0.4
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,survey_status,Pending Survey,,False,False,False,False,False,0.0
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,surveyor_name,Max Chaudhry,Chandigarh,True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,declaration_place,Chandigarh,Henry Varghese,True,False,False,True,False,0.75
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,declaration_date,12/07/2026,,False,False,False,False,False,0.0
+doc_035,claim_form,test,skew,3,paddleocr_raw,rules,,,declaration_signatory,Henry Varghese,,False,False,False,False,False,0.0
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,invoice_number,INV/2026/94860,INV/2026/94860,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,invoice_date,01/01/2026,01/01/2026,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,gstin,08WPECL0487G8ZW,O8WPECL0487G8ZW,True,False,False,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,workshop_address,"23/37, Bhatti Street","23/37, Bhatti Street",True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,workshop_city,Ludhiana,Ludhiana,True,True,True,True,False,0.75
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,customer_name,Imaran Swaminathan,Imaran Swaminathan,True,True,True,True,False,0.75
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,contact_number,+91 7933180807,+91 7933180807,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,policy_number,POL-RJ-2022-868280,POL-RJ-2022-868280,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,claim_number,CLM/2024/1543018,CLM/2024/1543018,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD.,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,vehicle_registration,KA 17 RB 6437,KA 17 RB 6437,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,vehicle_make_model,Hyundai Verna,Hyundai Verna,True,True,True,True,False,0.75
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,odometer_km,21855 km,21855 km,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,labour_charges,"INR 30,172.44","INR 30,172.44",True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,parts_cost,"INR 87,425.30","INR 87,425.30",True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,subtotal,"INR 1,17,597.74","INR 1,17,597.74",True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,cgst,"INR 10,583.80","INR 10,583.80",True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,sgst,"INR 10,583.80","INR 10,583.80",True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,total_amount,"INR 1,38,765.33","INR 1,38,765.33",True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,payment_mode,NEFT,NEFT,True,True,True,True,False,0.75
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,authorised_by,Orinder Rout,Orinder Rout,True,True,True,True,False,0.75
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,warranty_months,24 months,24 months,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,delivery_date,15/06/2026,15/06/2026,True,True,True,True,False,0.95
+doc_038,invoice,test,blur,3,tesseract_raw,rules,,,service_advisor,George Raja,George Raja,True,True,True,True,False,0.75
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,invoice_number,INV/2026/94860,INV/2026/94860,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,invoice_date,01/01/2026,01/01/2026,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,gstin,08WPECL0487G8ZW,O8WPECL0487G8ZW,True,False,False,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,workshop_address,"23/37, Bhatti Street","23/37, Bhatti Street",True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,workshop_city,Ludhiana,Ludhiana,True,True,True,True,False,0.75
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,customer_name,Imaran Swaminathan,Imaran Swaminathan,True,True,True,True,False,0.75
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,contact_number,+91 7933180807,+91 7933180807,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,policy_number,POL-RJ-2022-868280,POL-RJ-2022-868280,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,claim_number,CLM/2024/1543018,CLM/2024/1543018,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD.,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,vehicle_registration,KA 17 RB 6437,KA 17 RB 6437,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,vehicle_make_model,Hyundai Verna,Hyundai Verna,True,True,True,True,False,0.75
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,odometer_km,21855 km,21855 km,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,labour_charges,"INR 30,172.44","INR 30,172.44",True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,parts_cost,"INR 87,425.30","INR 87,425.30",True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,subtotal,"INR 1,17,597.74","INR 1,17,597.74",True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,cgst,"INR 10,583.80","INR 10,583.80",True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,sgst,"INR 10,583.80","INR 10,583.80",True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,total_amount,"INR 1,38,765.33","INR 1,38,765.33",True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,payment_mode,NEFT,NEFT,True,True,True,True,False,0.75
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,authorised_by,Orinder Rout,Orinder Rout,True,True,True,True,False,0.75
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,warranty_months,24 months,24 months,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,delivery_date,15/06/2026,15/06/2026,True,True,True,True,False,0.95
+doc_038,invoice,test,jpeg,3,tesseract_raw,rules,,,service_advisor,George Raja,George Raja,True,True,True,True,False,0.75
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,invoice_number,INV/2026/94860,INV/2026/94860,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,invoice_date,01/01/2026,01/01/2026,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,gstin,08WPECL0487G8ZW,O8WPECL0487G8ZW,True,False,False,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,workshop_address,"23/37, Bhatti Street","23/37, Bhatti Street",True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,workshop_city,Ludhiana,Ludhiana,True,True,True,True,False,0.75
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,customer_name,Imaran Swaminathan,Imaran Swaminathan,True,True,True,True,False,0.75
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,contact_number,+91 7933180807,+91 7933180807,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,policy_number,POL-RJ-2022-868280,POL-RJ-2022-868280,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,claim_number,CLM/2024/1543018,CLM/2024/1543018,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,insurer_name,SANGAM GENERAL ASSURANCE LTD.,SANGAM GENERAL ASSURANCE LTD,True,False,False,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,vehicle_registration,KA 17 RB 6437,KA 17 RB 6437,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,vehicle_make_model,Hyundai Verna,Hyundai Verna,True,True,True,True,False,0.75
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,odometer_km,21855 km,21855 km,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,labour_charges,"INR 30,172.44","INR 30,172",True,False,False,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,parts_cost,"INR 87,425.30","INR 87,425",True,False,False,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,subtotal,"INR 1,17,597.74","INR 1,17,597.74",True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,cgst,"INR 10,583.80","INR 10,583",True,False,False,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,sgst,"INR 10,583.80","INR 10,583",True,False,False,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,total_amount,"INR 1,38,765.33","INR 1,38,765",True,False,False,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,payment_mode,NEFT,NEFT,True,True,True,True,False,0.75
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,authorised_by,Orinder Rout,Orinder Rout,True,True,True,True,False,0.75
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,warranty_months,24 months,24 months,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,delivery_date,15/06/2026,15/06/2026,True,True,True,True,False,0.95
+doc_038,invoice,test,none,0,tesseract_pipeline_full,rules,,,service_advisor,George Raja,George Raja,True,True,True,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,policy_number,POL-DL-2025-175095,POL-DL-2025-175095,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,claim_number,CLM/2024/2627097,CLMW/2024/2627097,True,False,False,True,False,0.4
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,claim_date,25/12/2025,25/12/2025,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,policy_type,Private Car Comprehensive,Pnvate Car Comprehensive,True,False,False,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,insured_name,Praneel Ganesan,Praneei Ganesan,True,False,False,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,contact_number,+91 8773291916,+91 8773291916,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,email,bahadurjitsant@yahoo.com,bahadunitsant@yahoo com,True,False,False,True,False,0.4
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,address_line,"482, Subramaniam Zila","482, Subramaniam Zila",True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,city,Anantapur,Anantapur,True,True,True,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,state,Uttar Pradesh,Uttar Pradesh,True,True,True,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,pincode,717203,717203,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,vehicle_registration,KL 07 GK 3212,KL 07 GK 3212,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,vehicle_make,Hyundai,Hyundai,True,True,True,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,vehicle_model,i20,(20,True,False,False,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,manufacture_year,2019,2019,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,engine_number,21451918F,21451918F,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,accident_date,21/02/2025,21/02/2025,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,accident_place,"Avadi, Andhra Pradesh","Avadi, Andhra Pradesh",True,True,True,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,nature_of_loss,Hail and falling object damage,Hail and falling object damage,True,True,True,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,estimated_loss,"INR 4,11,384.62","INR 4,11,384",True,False,False,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,claim_amount,"INR 4,05,429.63","INR 4,05,429",True,False,False,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,survey_status,Surveyed - Partially Approved,Surveyed - Partally Approved,True,False,False,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,surveyor_name,Ridhi Saha,Ridht Saha,True,False,False,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,declaration_place,Ramagundam,Ramagundam,True,True,True,True,False,0.75
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,declaration_date,02/04/2026,02/04/2026,True,True,True,True,False,0.95
+doc_041,claim_form,test,blur,2,tesseract_pipeline_full,rules,,,declaration_signatory,Avi Pandya,Avi Pandya,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,policy_number,POL-DL-2025-175095,POL-DL-2025-175095,True,True,True,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,claim_number,CLM/2024/2627097,CLM/2024/2627097,True,True,True,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,claim_date,25/12/2025,25/12/2025,True,True,True,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,policy_type,Private Car Comprehensive,Private Car Comprehensive,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,insured_name,Praneel Ganesan,Praneel Ganesan,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,contact_number,+91 8773291916,+918773291916,True,False,False,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,email,bahadurjitsant@yahoo.com,bahadurjitsant@yahoo.com,True,True,True,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,address_line,"482, Subramaniam Zila","482,Subramaniam Zila",True,False,False,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,city,Anantapur,Anantapur,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,state,Uttar Pradesh,Uttar Pradesh,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,pincode,717203,717203,True,True,True,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,vehicle_registration,KL 07 GK 3212,KL07GK3212,True,False,False,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,vehicle_make,Hyundai,Hyundai,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,vehicle_model,i20,i20,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,manufacture_year,2019,2019,True,True,True,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,engine_number,21451918F,21451918F,True,True,True,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,accident_date,21/02/2025,,False,False,False,False,False,0.0
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,accident_place,"Avadi, Andhra Pradesh","Avadi,Andhra Pradesh",True,False,False,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,nature_of_loss,Hail and falling object damage,Hail and falling object damage,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,estimated_loss,"INR 4,11,384.62","INR4,11,384.62",True,False,False,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,claim_amount,"INR 4,05,429.63",INR4.05,True,False,False,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,survey_status,Surveyed - Partially Approved,Surveyed-Partially Approved,True,False,False,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,surveyor_name,Ridhi Saha,Ridhi Saha,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,declaration_place,Ramagundam,Ramagundam,True,True,True,True,False,0.75
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,declaration_date,02/04/2026,02/04/2026,True,True,True,True,False,0.95
+doc_041,claim_form,test,jpeg,3,paddleocr_raw,rules,,,declaration_signatory,Avi Pandya,Avi Pandya,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,policy_number,POL-DL-2025-175095,POL-DL-2025-175095,True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,claim_number,CLM/2024/2627097,CLIM/2024/2627097,True,False,False,True,False,0.4
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,claim_date,25/12/2025,25/12/2025,True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,policy_type,Private Car Comprehensive,Private Car Comprehensive,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,insured_name,Praneel Ganesan,Praneel Ganesan,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,contact_number,+91 8773291916,+91 3773291916,True,False,False,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,email,bahadurjitsant@yahoo.com,pahadurjitsant@yahoo.com,True,False,False,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,address_line,"482, Subramaniam Zila","482, Subramaniam Zila",True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,city,Anantapur,Anantapur,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,state,Uttar Pradesh,Uttar Pradesh,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,pincode,717203,717203,True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,vehicle_registration,KL 07 GK 3212,KL 07 GK 3212,True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,vehicle_make,Hyundai,Hyundai,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,vehicle_model,i20,i20,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,manufacture_year,2019,2019,True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,engine_number,21451918F,21451918F,True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,accident_date,21/02/2025,24102/2025,True,False,False,True,False,0.4
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,accident_place,"Avadi, Andhra Pradesh","Avadi, Andhra Pradesh",True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,nature_of_loss,Hail and falling object damage,Hail and falling object damage,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,estimated_loss,"INR 4,11,384.62","INR 4,11",True,False,False,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,claim_amount,"INR 4,05,429.63","INR 4,05,429.63",True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,survey_status,Surveyed - Partially Approved,Surveyed - Partially Approved,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,surveyor_name,Ridhi Saha,Ridhi Saha,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,declaration_place,Ramagundam,Ramagundam,True,True,True,True,False,0.75
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,declaration_date,02/04/2026,02/04/2026,True,True,True,True,False,0.95
+doc_041,claim_form,test,skew,2,tesseract_raw,rules,,,declaration_signatory,Avi Pandya,Avi Pandya,True,True,True,True,False,0.75
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,invoice_number,INV/2026/60454,INV/2026/60454,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,invoice_date,21/01/2026,21/01/2026,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,gstin,35YYLSH6169R4ZY,35YYLSH6169R4ZY,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,workshop_address,"H.No. 33, Pal Chowk","H.No 33, Pat Chowk",True,False,False,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,workshop_city,Gandhinagar,Gandhinagar,True,True,True,True,False,0.75
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,customer_name,Unnati Sankar,Unnati Sankar,True,True,True,True,False,0.75
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,contact_number,+91 9790704499,+91 9790704499,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,policy_number,POL-KL-2022-637496,POL-KL-2022-637496,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,claim_number,CLM/2025/2010534,CLM/2025/2010534,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,insurer_name,BHARAT GENERAL INSURANCE CO. LTD.,BHARAT GENERAL INSURANCE CO LTD,True,False,False,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,vehicle_registration,HR 36 CP 8681,HR 36 CP 8681,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,vehicle_make_model,Hyundai Grand i10,Hyundai Grand t10,True,False,False,True,False,0.75
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,odometer_km,180292 km,180292 km,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,labour_charges,"INR 41,808.13","INR 41,808.13",True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,parts_cost,"INR 1,70,229.24","INR 1,70,229.24",True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,subtotal,"INR 2,12,037.37","INR 2,12,037.37",True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,cgst,"INR 19,083.36",INR 19.08,True,False,False,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,sgst,"INR 19,083.36","INR 19,083",True,False,False,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,total_amount,"INR 2,50,204.10","INR 2,50,204.10",True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,payment_mode,Cheque,Abdut Bora,True,False,False,True,False,0.75
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,authorised_by,Abdul Bora,,False,False,False,False,False,0.0
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,warranty_months,24 months,24 months,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,delivery_date,09/06/2026,09/06/2026,True,True,True,True,False,0.95
+doc_044,invoice,test,skew,2,paddleocr_pipeline_full,rules,,,service_advisor,Vasana Kara,Vasana Kara,True,True,True,True,False,0.75
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,invoice_number,INV/2025/08478,INV/2025/08478,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,invoice_date,08/12/2025,08/12/2025,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,gstin,37ENKGJ5477C3ZO,37ENKGJ5477C3ZO,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,workshop_address,"512, Natt Marg","512, Natt Marg",True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,workshop_city,Dewas,Dewas,True,True,True,True,False,0.75
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,customer_name,Faraj Garde,Faraj Garde,True,True,True,True,False,0.75
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,contact_number,+91 9910492909,+91 9910492909,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,policy_number,POL-TN-2020-612501,POL-TN-2020-612501,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,claim_number,CLM/2025/0896285,CLM/2025/0896285,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,insurer_name,DECCAN SHIELD INSURANCE CO. LTD.,DECCAN SHIELD INSURANCE CO. LTD.,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,vehicle_registration,UP 47 CC 7756,UP 47 CC 7756,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,vehicle_make_model,Maruti Suzuki Brezza,Maruti Suzuki Brezza,True,True,True,True,False,0.75
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,odometer_km,22877 km,22877 xm,True,False,False,True,False,0.4
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,labour_charges,"INR 41,267.90",INR 1.37,True,False,False,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,parts_cost,"INR 1,37,684.17",,False,False,False,False,False,0.0
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,subtotal,"INR 1,78,952.07",INR 1.78,True,False,False,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,cgst,"INR 16,105.69",INR 16.10,True,False,False,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,sgst,"INR 16,105.69",INR 16.10,True,False,False,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,total_amount,"INR 2,11,163.44",INR 2.11,True,False,False,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,payment_mode,Cheque,Cheque,True,True,True,True,False,0.75
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,authorised_by,Aarush Kapoor,Aarush Kapoor,True,True,True,True,False,0.75
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,warranty_months,12 months,12 months,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,delivery_date,30/01/2026,30/01/2026,True,True,True,True,False,0.95
+doc_048,invoice,test,blur,1,paddleocr_pipeline_full,rules,,,service_advisor,Chatresh Naik,Chatresh Naik,True,True,True,True,False,0.75
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,invoice_number,INV/2025/08478,INV/2025/08478,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,invoice_date,08/12/2025,08/12/2025,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,gstin,37ENKGJ5477C3ZO,37ENKGJ5477C3ZO,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,workshop_address,"512, Natt Marg",512. Natt Marg,True,False,False,True,False,0.4
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,workshop_city,Dewas,Dewas,True,True,True,True,False,0.75
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,customer_name,Faraj Garde,Faraj Garde,True,True,True,True,False,0.75
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,contact_number,+91 9910492909,+91 9910492909,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,policy_number,POL-TN-2020-612501,POL-TN-2020-612501,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,claim_number,CLM/2025/0896285,CLM/2025/0896285,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,insurer_name,DECCAN SHIELD INSURANCE CO. LTD.,DECCAN SHIELD INSURANCE CO LTD,True,False,False,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,vehicle_registration,UP 47 CC 7756,UP 47 CC 7756,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,vehicle_make_model,Maruti Suzuki Brezza,22877 km,True,False,False,True,False,0.75
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,odometer_km,22877 km,,False,False,False,False,False,0.0
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,labour_charges,"INR 41,267.90",INR 41.26,True,False,False,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,parts_cost,"INR 1,37,684.17",INR 1.37,True,False,False,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,subtotal,"INR 1,78,952.07",INR 1.78,True,False,False,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,cgst,"INR 16,105.69","INR 16,105",True,False,False,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,sgst,"INR 16,105.69","INR 16,105",True,False,False,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,total_amount,"INR 2,11,163.44",INR 2.11,True,False,False,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,payment_mode,Cheque,Aarush Kapoor,True,False,False,True,False,0.75
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,authorised_by,Aarush Kapoor,,False,False,False,False,False,0.0
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,warranty_months,12 months,12 months,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,delivery_date,30/01/2026,30/01/2026,True,True,True,True,False,0.95
+doc_048,invoice,test,lowlight,2,paddleocr_pipeline_full,rules,,,service_advisor,Chatresh Naik,Chatresh Naik,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,invoice_number,INV/2025/08478,INV/2025/08478,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,invoice_date,08/12/2025,08/12/2025,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,gstin,37ENKGJ5477C3ZO,37ENKGJ5477C3ZO,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,workshop_address,"512, Natt Marg","512, Natt Marg",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,workshop_city,Dewas,Dewas,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,customer_name,Faraj Garde,Faraj Garde,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,contact_number,+91 9910492909,+91 9910492909,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,policy_number,POL-TN-2020-612501,POL-TN-2020-612501,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,claim_number,CLM/2025/0896285,CLM/2025/0896285,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,insurer_name,DECCAN SHIELD INSURANCE CO. LTD.,DECCAN SHIELD INSURANCE CO. LTD.,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,vehicle_registration,UP 47 CC 7756,UP 47 CC 7756,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,vehicle_make_model,Maruti Suzuki Brezza,Maruti Suzuki Brezza,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,odometer_km,22877 km,22877 km,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,labour_charges,"INR 41,267.90","INR 41,267.90",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,parts_cost,"INR 1,37,684.17","INR 1,37,684.17",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,subtotal,"INR 1,78,952.07","INR 1,78,952.07",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,cgst,"INR 16,105.69","INR 16,105.69",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,sgst,"INR 16,105.69","INR 16,105.69",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,total_amount,"INR 2,11,163.44","INR 2,11,163.44",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,payment_mode,Cheque,Cheque,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,authorised_by,Aarush Kapoor,Aarush Kapoor,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,warranty_months,12 months,12 months,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,delivery_date,30/01/2026,30/01/2026,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,2,tesseract_raw,rules,,,service_advisor,Chatresh Naik,Chatresh Naik,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,invoice_number,INV/2025/08478,INV/2025/08478,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,invoice_date,08/12/2025,08/12/2025,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,gstin,37ENKGJ5477C3ZO,37ENKGJ5477C3ZO,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,workshop_address,"512, Natt Marg","512, Natt Marg :",True,False,False,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,workshop_city,Dewas,: Dewas :,True,False,False,True,False,0.75
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,customer_name,Faraj Garde,Faraj Garde ’,True,False,False,True,False,0.75
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,contact_number,+91 9910492909,+91 9910492909,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,policy_number,POL-TN-2020-612501,POL-TN-2020-612501,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,claim_number,CLM/2025/0896285,CLM/2025/0896285,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,insurer_name,DECCAN SHIELD INSURANCE CO. LTD.,; DECCAN SHIELD INSURANCE CO. LTD.,True,False,False,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,vehicle_registration,UP 47 CC 7756,UP. 47 CO 7756,True,False,False,True,False,0.4
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,vehicle_make_model,Maruti Suzuki Brezza,Maruti Suzuki Brezza,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,odometer_km,22877 km,22877 km,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,labour_charges,"INR 41,267.90","INR 41,267.90",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,parts_cost,"INR 1,37,684.17","INR 1,37,684.17",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,subtotal,"INR 1,78,952.07","INR 1,78,952.07",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,cgst,"INR 16,105.69","INR 16,105.69",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,sgst,"INR 16,105.69","INR 16,105.69",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,total_amount,"INR 2,11,163.44","INR 2,11,163.44",True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,payment_mode,Cheque,Cheque,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,authorised_by,Aarush Kapoor,Aarush Kapoor,True,True,True,True,False,0.75
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,warranty_months,12 months,42 months,True,False,False,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,delivery_date,30/01/2026,30/01/2026,True,True,True,True,False,0.95
+doc_048,invoice,test,noise,3,tesseract_raw,rules,,,service_advisor,Chatresh Naik,Chatresh Naik,True,True,True,True,False,0.75

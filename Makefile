@@ -18,7 +18,7 @@ PORT        ?= 8000
 CHROME      ?= /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data generate degrade run ablate report paper demo test lint format all clean clean-results
+.PHONY: decide serve-mcp build-index eval-retrieval eval-extraction help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data llm-check eval-ocr eval-ocr-probe classifier clean clean-results
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -65,12 +65,56 @@ paper: ## Build the four-page IEEE write-up at paper/DocuLens_IEEE.pdf
 	    --print-to-pdf=DocuLens_IEEE.pdf --virtual-time-budget=10000 paper.html
 	@echo "wrote paper/DocuLens_IEEE.pdf"
 
+bundles: ## Generate labelled claim bundles and check them against the rules
+	$(DOCULENS) -c $(CONFIG) generate-bundles --check
+
+corpus: ## Index the policy and KYC clause corpus
+	$(DOCULENS) -c $(CONFIG) build-corpus-manifest
+
+hash-data: ## Re-record SHA-256 hashes of all generated data (intentional changes)
+	$(DOCULENS) -c $(CONFIG) hash-data
+
+check-data: ## Verify generated data against its recorded hashes
+	$(DOCULENS) -c $(CONFIG) check-data
+
+llm-check: ## Send one tiny request through the configured LLM provider
+	$(DOCULENS) -c $(CONFIG) llm-check
+
+eval-ocr: ## Compare OCR engines on the test split, resumably (DOCS=6 LABEL=x for a subset)
+	$(DOCULENS) -c $(CONFIG) eval-ocr $(if $(DOCS),--docs $(DOCS),) $(if $(LABEL),--label $(LABEL),) $(if $(CONDITIONS),--conditions $(CONDITIONS),)
+
+eval-ocr-probe: ## Time a few images per OCR method and project the full job, without running it
+	$(DOCULENS) -c $(CONFIG) eval-ocr --probe $(if $(PROBE),$(PROBE),5) $(if $(DOCS),--docs $(DOCS),) $(if $(CONDITIONS),--conditions $(CONDITIONS),)
+
+classifier: ## Train both document classifiers and evaluate them on the test split
+	$(DOCULENS) -c $(CONFIG) train-classifier --model baseline
+	$(DOCULENS) -c $(CONFIG) train-classifier --model cnn
+	$(DOCULENS) -c $(CONFIG) eval-classifier --all-models
+
 all: ## Full reproduction: data, evaluation, ablation, failures and report
 	$(DOCULENS) -c $(CONFIG) all $(JOBS_FLAG)
+	@echo
+	@echo "Verifying generated data against data/hashes.csv ..."
+	$(DOCULENS) -c $(CONFIG) check-data
 
 demo: ## Serve the live demo UI at http://127.0.0.1:$(PORT)
 	@$(PYTHON) -c "import flask" 2>/dev/null || $(PIP) install flask
 	$(PYTHON) demo/app.py -c $(CONFIG) --port $(PORT)
+
+decide: ## Decide a sample of test bundles from their page images (LIMIT=10)
+	$(PYTHON) -m doculens.cli decide --split test --limit $(or $(LIMIT),10)
+
+serve-mcp: ## Serve the six tools over MCP on stdio
+	$(PYTHON) -m doculens.cli serve-mcp
+
+build-index: ## Build the clause retrieval index
+	$(PYTHON) -m doculens.cli build-index
+
+eval-retrieval: ## Score bm25, dense and hybrid retrieval on the test queries
+	$(PYTHON) -m doculens.cli eval-retrieval --split test
+
+eval-extraction: ## Score rules field extraction on the stored OCR transcripts
+	$(PYTHON) -m doculens.cli eval-extraction --extractor rules
 
 test: ## Run the test suite
 	$(PYTHON) -m pytest

@@ -17,12 +17,15 @@ from __future__ import annotations
 import json
 import logging
 import random
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from faker import Faker
+from faker.providers.date_time import Provider as _FakerDateProvider
 from PIL import Image as PILImage
 from PIL import ImageDraw, ImageFont
 from tqdm import tqdm
@@ -64,9 +67,29 @@ _GARAGES = (
     "SAI MULTIBRAND GARAGE",
 )
 _PAYMENT_MODES = ("NEFT", "RTGS", "UPI", "Cheque", "Cashless Settlement")
+
+# Invented issuing authorities. The identity layouts below are deliberately not
+# reproductions of any real Indian identity document: they use this project's
+# ordinary label/value form, an authority that does not exist, and random
+# numbers. Records are marked synthetic in their metadata, never on the page.
+_FICTIONAL_TAX_AUTHORITY = "BHARAT TAXPAYER IDENTITY AUTHORITY (FICTIONAL)"
+_FICTIONAL_TRANSPORT_AUTHORITY = "REGIONAL TRANSPORT AUTHORITY (FICTIONAL)"
+
+SPECIMEN_MARK = "SPECIMEN - SYNTHETIC RECORD, NOT A VALID IDENTITY DOCUMENT"
+"""Visible marker carried by every identity layout.
+
+It is rendered as an ordinary line, which means it is also part of the
+ground-truth text. That is deliberate: a mark burned into the image but absent
+from the reference text would be read by OCR and scored as inserted
+characters, inflating CER for reasons that have nothing to do with the
+pipeline. Being a normal line, it costs nothing in CER and still appears on
+every page.
+"""
 _SURVEY_STATUSES = ("Surveyed - Approved", "Surveyed - Partially Approved", "Pending Survey")
 
 _GST_RATE_PERCENT = 9.0
+_MARKER_PAD = 6
+"""Pixels of slack around the marker band, for antialiasing."""
 _DOC_ID_WIDTH = 3
 
 
@@ -155,6 +178,35 @@ def format_inr(amount: float) -> str:
     return f"INR {digits}.{paise:02d}"
 
 
+def resolve_relative(reference: date, value: str | date) -> date:
+    """Resolve a Faker relative-date string against a fixed reference date.
+
+    The generator used to pass strings like ``"-2y"`` and ``"today"`` straight
+    to Faker, which resolves them against ``date.today()``. That made every
+    document depend on the day it was generated, so the corpus -- and the CER
+    computed from it -- drifted daily. See the defect note in PLAN.md.
+
+    The offsets are parsed with **Faker's own** ``_parse_date_string`` rather
+    than reimplemented, and the resolved date is handed back to Faker as a
+    ``date`` object, which its ``_parse_date`` returns untouched. The random
+    draw that follows is therefore bit-identical to what the old code produced
+    on the day ``reference`` names: this fix pins the clock, it does not change
+    the arithmetic.
+
+    Args:
+        reference: The date that ``"today"`` should mean.
+        value: A Faker relative-date string, or an already-resolved date.
+
+    Returns:
+        The absolute date.
+    """
+    if isinstance(value, date):
+        return value
+    if value in ("today", "now"):
+        return reference
+    return reference + timedelta(**_FakerDateProvider._parse_date_string(value))
+
+
 def _vehicle_registration(rng: random.Random) -> str:
     """Return a plausible Indian vehicle registration number.
 
@@ -198,12 +250,14 @@ def _gstin(rng: random.Random) -> str:
     return f"{rng.randint(1, 37):02d}{pan}{rng.randint(1, 9)}Z{rng.choice(letters)}"
 
 
-def _claim_form_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
+def _claim_form_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
     """Build the line layout of a motor-insurance claim form.
 
     Args:
         fake: Seeded Faker instance using the configured locale.
         rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
 
     Returns:
         The ordered lines of the document.
@@ -211,7 +265,10 @@ def _claim_form_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     make, models = rng.choice(_VEHICLE_MAKES)
     estimated = rng.randint(8_000, 480_000) + rng.randint(0, 99) / 100
     claimed = estimated * rng.uniform(0.72, 0.99)
-    accident_date = fake.date_between(start_date="-2y", end_date="-10d")
+    accident_date = fake.date_between(
+        start_date=resolve_relative(reference, "-2y"),
+        end_date=resolve_relative(reference, "-10d"),
+    )
     return [
         _title(rng.choice(_INSURERS)),
         _title("MOTOR INSURANCE CLAIM FORM"),
@@ -222,7 +279,7 @@ def _claim_form_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         _field(
             "claim_date",
             "Date of Intimation",
-            fake.date_between(start_date=accident_date, end_date="today").strftime("%d/%m/%Y"),
+            fake.date_between(start_date=accident_date, end_date=reference).strftime("%d/%m/%Y"),
         ),
         _field(
             "policy_type",
@@ -270,13 +327,13 @@ def _claim_form_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         _field(
             "declaration_date",
             "Date",
-            fake.date_between(start_date=accident_date, end_date="today").strftime("%d/%m/%Y"),
+            fake.date_between(start_date=accident_date, end_date=reference).strftime("%d/%m/%Y"),
         ),
         _field("declaration_signatory", "Signature of Insured", fake.name()),
     ]
 
 
-def _invoice_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
+def _invoice_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
     """Build the line layout of a garage repair invoice.
 
     Monetary fields are internally consistent: subtotal is the sum of labour
@@ -286,6 +343,8 @@ def _invoice_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     Args:
         fake: Seeded Faker instance using the configured locale.
         rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
 
     Returns:
         The ordered lines of the document.
@@ -296,7 +355,9 @@ def _invoice_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
     subtotal = labour + parts
     cgst = subtotal * _GST_RATE_PERCENT / 100.0
     total = subtotal + 2 * cgst
-    invoice_date = fake.date_between(start_date="-1y", end_date="today")
+    invoice_date = fake.date_between(
+        start_date=resolve_relative(reference, "-1y"), end_date=reference
+    )
     return [
         _title(rng.choice(_GARAGES)),
         _title("TAX INVOICE - ACCIDENT REPAIR"),
@@ -339,13 +400,209 @@ def _invoice_lines(fake: Faker, rng: random.Random) -> list[DocLine]:
         _field(
             "delivery_date",
             "Vehicle Delivery Date",
-            fake.date_between(start_date=invoice_date, end_date="+30d").strftime("%d/%m/%Y"),
+            fake.date_between(
+                start_date=invoice_date, end_date=resolve_relative(reference, "+30d")
+            ).strftime("%d/%m/%Y"),
         ),
         _field("service_advisor", "Service Advisor", fake.name()),
     ]
 
 
-_LAYOUTS = {"claim_form": _claim_form_lines, "invoice": _invoice_lines}
+def _repair_estimate_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
+    """Build the line layout of a pre-repair garage estimate.
+
+    An estimate precedes the invoice in a real claim bundle and is what a
+    surveyor approves against, so the two carry overlapping identifiers that a
+    cross-document consistency rule can disagree about.
+
+    Args:
+        fake: Seeded Faker instance using the configured locale.
+        rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
+
+    Returns:
+        The ordered lines of the document.
+    """
+    make, models = rng.choice(_VEHICLE_MAKES)
+    labour = rng.randint(1_200, 38_000) + rng.randint(0, 99) / 100
+    parts = rng.randint(1_800, 280_000) + rng.randint(0, 99) / 100
+    estimate_date = fake.date_between(
+        start_date=resolve_relative(reference, "-1y"), end_date=reference
+    )
+    return [
+        _title(rng.choice(_GARAGES)),
+        _title("REPAIR ESTIMATE - MOTOR CLAIM"),
+        _blank(),
+        _section("ESTIMATE DETAILS"),
+        _field(
+            "estimate_number",
+            "Estimate Number",
+            f"EST/{estimate_date.year}/{rng.randint(1, 99999):05d}",
+        ),
+        _field("estimate_date", "Estimate Date", estimate_date.strftime("%d/%m/%Y")),
+        _field("validity_days", "Estimate Valid For", f"{rng.choice((7, 15, 30))} days"),
+        _field("workshop_city", "Workshop City", fake.city()),
+        _blank(),
+        _section("CUSTOMER AND POLICY"),
+        _field("customer_name", "Customer Name", fake.name()),
+        _field("policy_number", "Policy Number", _policy_number(rng)),
+        _field("claim_number", "Claim Number", _claim_number(rng)),
+        _field("insurer_name", "Insurer", rng.choice(_INSURERS)),
+        _blank(),
+        _section("VEHICLE"),
+        _field("vehicle_registration", "Registration Number", _vehicle_registration(rng)),
+        _field("vehicle_make_model", "Make and Model", f"{make} {rng.choice(models)}"),
+        _field("odometer_km", "Odometer Reading", f"{rng.randint(1200, 189000)} km"),
+        _blank(),
+        _section("ASSESSED DAMAGE"),
+        _field("nature_of_loss", "Nature of Loss", rng.choice(_LOSS_NATURES)),
+        _field("panels_affected", "Panels Affected", str(rng.randint(1, 7))),
+        _field("labour_estimate", "Estimated Labour", format_inr(labour)),
+        _field("parts_estimate", "Estimated Parts", format_inr(parts)),
+        _field("total_estimate", "Total Estimated Cost", format_inr(labour + parts)),
+        _blank(),
+        _section("ASSESSMENT"),
+        _field("assessor_name", "Assessed By", fake.name()),
+        _field("assessment_status", "Assessment Status", rng.choice(_SURVEY_STATUSES)),
+    ]
+
+
+def _pan_card_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
+    """Build the line layout of a PAN-style taxpayer identity record.
+
+    This is a *fictional* identity record, not a reproduction of any real
+    Indian identity card: the issuing authority is invented, the layout is the
+    project's ordinary label/value form rather than the real card's design, and
+    the numbers are random. It exists so that KYC bundles have an identity
+    document whose holder name can be compared against the claim.
+
+    Args:
+        fake: Seeded Faker instance using the configured locale.
+        rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
+
+    Returns:
+        The ordered lines of the document.
+    """
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    account = (
+        "".join(rng.choice(letters) for _ in range(5))
+        + f"{rng.randint(0, 9999):04d}"
+        + rng.choice(letters)
+    )
+    issue_date = fake.date_between(
+        start_date=resolve_relative(reference, "-12y"),
+        end_date=resolve_relative(reference, "-1y"),
+    )
+    return [
+        _title(_FICTIONAL_TAX_AUTHORITY),
+        _title("TAXPAYER IDENTITY RECORD"),
+        _section(SPECIMEN_MARK),
+        _blank(),
+        _section("ACCOUNT DETAILS"),
+        _field("account_number", "Account Number", account),
+        _field("record_type", "Record Type", "Individual"),
+        _field("issue_date", "Date of Issue", issue_date.strftime("%d/%m/%Y")),
+        _field("record_status", "Record Status", rng.choice(("Active", "Active - Reverified"))),
+        _blank(),
+        _section("HOLDER DETAILS"),
+        _field("holder_name", "Name", fake.name().upper()),
+        _field("guardian_name", "Parent or Guardian Name", fake.name().upper()),
+        _field(
+            "date_of_birth",
+            "Date of Birth",
+            fake.date_between(
+                start_date=resolve_relative(reference, "-70y"),
+                end_date=resolve_relative(reference, "-19y"),
+            ).strftime("%d/%m/%Y"),
+        ),
+        _field("issuing_office", "Issuing Office", f"{fake.city()} Regional Office"),
+        _blank(),
+        _section("VERIFICATION"),
+        _field(
+            "verification_reference",
+            "Verification Reference",
+            f"VR{rng.randint(10**9, 10**10 - 1)}",
+        ),
+    ]
+
+
+def _driving_licence_lines(fake: Faker, rng: random.Random, reference: date) -> list[DocLine]:
+    """Build the line layout of a driving-licence-style record.
+
+    As with the taxpayer record this is fictional: an invented licensing
+    authority and the project's ordinary form layout, not a reproduction of a
+    real licence. It gives a claim bundle a driver identity document carrying
+    its own validity window, which the document-validity rules read.
+
+    Args:
+        fake: Seeded Faker instance using the configured locale.
+        rng: Seeded random source for choices not covered by Faker.
+        reference: Date that relative dates resolve against, so the document
+            does not depend on the day it was generated.
+
+    Returns:
+        The ordered lines of the document.
+    """
+    state = rng.choice(_STATE_CODES)
+    issue_date = fake.date_between(
+        start_date=resolve_relative(reference, "-15y"),
+        end_date=resolve_relative(reference, "-2y"),
+    )
+    valid_till = fake.date_between(
+        start_date=resolve_relative(reference, "-1y"),
+        end_date=resolve_relative(reference, "+15y"),
+    )
+    return [
+        _title(f"{_FICTIONAL_TRANSPORT_AUTHORITY} - {state}"),
+        _title("DRIVING LICENCE RECORD"),
+        _section(SPECIMEN_MARK),
+        _blank(),
+        _section("LICENCE DETAILS"),
+        _field(
+            "licence_number",
+            "Licence Number",
+            f"{state}-{rng.randint(1, 99):02d}-{issue_date.year}-{rng.randint(1, 9999999):07d}",
+        ),
+        _field("issue_date", "Date of Issue", issue_date.strftime("%d/%m/%Y")),
+        _field("valid_till", "Valid Till", valid_till.strftime("%d/%m/%Y")),
+        _field(
+            "vehicle_classes",
+            "Classes of Vehicle",
+            rng.choice(("LMV", "LMV, MCWG", "MCWG", "LMV, TRANS")),
+        ),
+        _blank(),
+        _section("HOLDER DETAILS"),
+        _field("holder_name", "Name", fake.name().upper()),
+        _field("guardian_name", "Son or Daughter of", fake.name().upper()),
+        _field(
+            "date_of_birth",
+            "Date of Birth",
+            fake.date_between(
+                start_date=resolve_relative(reference, "-70y"),
+                end_date=resolve_relative(reference, "-19y"),
+            ).strftime("%d/%m/%Y"),
+        ),
+        _field("blood_group", "Blood Group", rng.choice(("A+", "B+", "O+", "AB+", "A-", "O-"))),
+        _field("address_line", "Address", fake.street_address().replace("\n", ", ")),
+        _field("city", "City", fake.city()),
+        _field("pincode", "PIN Code", fake.postcode()),
+        _blank(),
+        _section("ENDORSEMENTS"),
+        _field("endorsements", "Endorsements", rng.choice(("None", "Spectacles required"))),
+        _field("issuing_office", "Issuing Office", f"{fake.city()} Licensing Office"),
+    ]
+
+
+_LAYOUTS = {
+    "claim_form": _claim_form_lines,
+    "invoice": _invoice_lines,
+    "repair_estimate": _repair_estimate_lines,
+    "pan_card": _pan_card_lines,
+    "driving_licence": _driving_licence_lines,
+}
 
 
 def available_doc_types() -> list[str]:
@@ -472,7 +729,49 @@ def structured_fields(lines: list[DocLine]) -> dict[str, str]:
     return {line.key: line.value for line in lines if line.kind == "field" and line.key}
 
 
-def generate_document(doc_id: str, doc_type: str, seed: int, data: DataConfig) -> GeneratedDocument:
+def apply_overrides(lines: list[DocLine], overrides: Mapping[str, str]) -> list[DocLine]:
+    """Replace the values of named field lines.
+
+    A claim bundle needs documents that agree with each other: the same policy
+    number on the claim form and the invoice, the same holder name on the
+    identity record. The layouts generate each document independently, so the
+    bundle generator overrides the handful of fields that must line up (or, for
+    an edge case, must deliberately not). Overriding here rather than after
+    rendering keeps the image, the ground-truth text and the field JSON
+    consistent, because all three are derived from these lines.
+
+    Args:
+        lines: Ordered lines of the document.
+        overrides: ``field key -> replacement value``.
+
+    Returns:
+        A new line list with the named values replaced.
+
+    Raises:
+        KeyError: If a key is not a field of this layout, which would otherwise
+            be a silently ineffective override.
+    """
+    if not overrides:
+        return lines
+    known = {line.key for line in lines if line.kind == "field" and line.key}
+    unknown = sorted(set(overrides) - known)
+    if unknown:
+        raise KeyError(f"cannot override fields absent from this layout: {unknown}")
+    return [
+        replace(line, value=overrides[line.key])
+        if line.kind == "field" and line.key in overrides
+        else line
+        for line in lines
+    ]
+
+
+def generate_document(
+    doc_id: str,
+    doc_type: str,
+    seed: int,
+    data: DataConfig,
+    overrides: Mapping[str, str] | None = None,
+) -> GeneratedDocument:
     """Generate one synthetic document and its ground truth.
 
     The Faker instance and the random source are seeded per document from
@@ -484,6 +783,8 @@ def generate_document(doc_id: str, doc_type: str, seed: int, data: DataConfig) -
         doc_type: One of :func:`available_doc_types`.
         seed: Per-document seed.
         data: Data configuration.
+        overrides: Optional ``field key -> value`` replacements applied before
+            rendering, used by the bundle generator to make documents agree.
 
     Returns:
         The generated document.
@@ -498,7 +799,7 @@ def generate_document(doc_id: str, doc_type: str, seed: int, data: DataConfig) -
     fake = Faker(data.locale)
     fake.seed_instance(seed)
     rng = random.Random(seed)
-    lines = _LAYOUTS[doc_type](fake, rng)
+    lines = apply_overrides(_LAYOUTS[doc_type](fake, rng, data.reference_date), overrides or {})
     return GeneratedDocument(
         doc_id=doc_id,
         doc_type=doc_type,
@@ -614,3 +915,48 @@ def generate_corpus(
         config.paths.clean_dir,
     )
     return manifest
+
+
+def marker_band(data: DataConfig) -> tuple[int, int]:
+    """Return the vertical band the SPECIMEN marker occupies on a page.
+
+    The identity layouts render two title lines and then the marker as a
+    section line, so its position follows from the same arithmetic
+    :func:`render_document` uses: the page starts at the margin, a title
+    advances by ``line_spacing + (size_title - size_body)``, and a section
+    occupies one ``line_spacing``. Computing it rather than hunting for dark
+    pixels means the mask covers exactly the marker and nothing near it.
+
+    Args:
+        data: Data configuration supplying margin, spacing and font sizes.
+
+    Returns:
+        ``(top, bottom)`` in page pixels, inclusive of a small pad.
+    """
+    title_advance = data.line_spacing + (data.font.size_title - data.font.size_body)
+    top = data.margin + 2 * title_advance
+    return max(0, top - _MARKER_PAD), top + data.font.size_body + _MARKER_PAD
+
+
+def mask_marker(image: np.ndarray, data: DataConfig) -> np.ndarray:
+    """Return a copy of ``image`` with the SPECIMEN marker painted out.
+
+    Used by the classifier's marker ablation. The marker appears on exactly
+    the two identity layouts and on no others, which makes it a shortcut
+    feature a classifier can learn instead of learning anything about identity
+    documents. Masking it and re-measuring is how that is quantified rather
+    than assumed.
+
+    Args:
+        image: The page. Not mutated.
+        data: Data configuration, for the band geometry.
+
+    Returns:
+        A copy with the marker band filled with the page background.
+    """
+    top, bottom = marker_band(data)
+    masked = image.copy()
+    bottom = min(bottom, masked.shape[0])
+    if top < bottom:
+        masked[top:bottom, :] = data.canvas.background
+    return masked

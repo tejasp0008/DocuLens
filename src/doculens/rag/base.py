@@ -21,12 +21,18 @@ class RetrievedChunk:
         text: The passage itself.
         score: Retrieval score; higher is more relevant.
         source: Where the passage came from, for citation.
+        supported: Whether the configured support gate considers this query to
+            have found real evidence. ``True`` by default so that a retriever
+            with no gate configured behaves as it always did; the gate sets it
+            per query, not per passage, because "nothing in the corpus answers
+            this" is a property of the question.
     """
 
     chunk_id: str
     text: str
     score: float
     source: str
+    supported: bool = True
 
 
 @runtime_checkable

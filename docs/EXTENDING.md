@@ -67,9 +67,14 @@ dropped.
 
 ---
 
-## 2. Adding an OCR engine (PaddleOCR, TrOCR)
+## 2. Adding an OCR engine (TrOCR, Surya, ...)
 
-**Touches:** a new file in `src/doculens/ocr/`, plus `ocr.engine` in the config.
+**Touches:** a new file in `src/doculens/ocr/`, `OCR_ENGINES` in `config.py`,
+and one branch in `ocr/registry.py`.
+
+> PaddleOCR is already implemented, in `src/doculens/ocr/paddle_engine.py`.
+> Read it as the worked example: it shows the lazy optional import, the
+> confidence rescaling and the granularity declaration described below.
 
 The evaluation runner never imports Tesseract — it is handed an `OCREngine`:
 
@@ -85,17 +90,126 @@ class TrOCREngine:
     ) -> str: ...  # must return "" rather than raise when nothing is legible
 ```
 
-Then widen the engine check in `config._validate` (it currently rejects anything
-but `tesseract` so that a typo fails loudly) and select it in `_engine()` in
-`cli.py`. `runner.py`, `metrics.py`, `ablation.py`, `failures.py` and `report.py`
-are untouched.
+Then add the name to `OCR_ENGINES` in `config.py` (a typo still fails loudly at
+config load) and add a branch to `build_engine` in `ocr/registry.py`. Import the
+dependency **inside** that branch, not at module scope, so the core install
+keeps working without the `ml` extra. `runner.py`, `metrics.py`, `ablation.py`,
+`failures.py` and `report.py` are untouched.
 
-**Expect the conclusions to change.** The pipelines here are tuned for Tesseract,
-which is a classical engine that wants clean binarised input. A transformer OCR
-model trained on degraded crops often does *better* on the raw image than on a
-binarised one — which is exactly why the comparison is worth running.
+Three things a new engine must get right, all learned from PaddleOCR:
+
+1. **`read` is a wrapper over `read_detailed`, never a second implementation.**
+2. **Rescale confidence to 0-100.** Tesseract reports 0-100 and PaddleOCR 0-1.
+   A threshold configured once has to mean the same thing whichever engine is
+   selected, so the conversion belongs in the engine, not in the caller.
+3. **Declare your granularity.** If the engine detects lines rather than words,
+   set `granularity="line"` and return line boxes. Splitting a line box into
+   per-word boxes to look uniform would be inventing coordinates the model
+   never produced.
+
+**The conclusions did change, but not in the direction guessed here.** This
+section used to predict that a learned recogniser trained on photographs might
+do *better* on the raw image than on a binarised one. The comparison has since
+been run over 1152 OCR calls, and it did not hold:
+
+| method | CER | field accuracy |
+| --- | --- | --- |
+| `tesseract_pipeline_full` | 0.0089 | 0.7672 |
+| `tesseract_raw` | 0.0749 | 0.8790 |
+| `paddleocr_raw` | 0.1704 | 0.8480 |
+| `paddleocr_pipeline_full` | 0.2259 | 0.7480 |
+
+PaddleOCR was worse than Tesseract on raw input, not better, and the pipeline
+hurt it *more* than it hurt Tesseract — a further 5.5 CER points. The half of
+the prediction that did hold is that preprocessing is not free: raw Tesseract
+beats the pipeline on field accuracy by 11.2 points, because the pipeline
+erases decimal points. See PLAN.md for the numbers and for what they imply
+about which transcript the agent should trust.
+
+`doculens eval-ocr` runs it: every installed engine against raw and
+preprocessed input, on the test split, into `results/ocr_long.csv` in the same
+long format as `results_long.csv`. It writes a separate file on purpose —
+`results_long.csv` is a committed artefact that `make all` must reproduce byte
+for byte, and appending another engine's rows to it would make that claim
+untestable.
+
+**Measure the cost before running the job.** `doculens eval-ocr --probe N`
+times N real full-size images per method, reports seconds per call with CPU and
+peak RSS, and projects the selected scope from the real number of OCR calls
+(images × methods). A new engine that is an order of magnitude slower than
+Tesseract changes the shape of the evaluation, not just its runtime, and the
+projection is how that is discovered before an hour is spent rather than after.
+
+**Any engine slow enough to need it gets resumability for free.** The harness
+appends every completed call to a checkpoint under `outputs/ocr_eval/` and
+skips it on restart. The resume key is
+`(doc_id, degradation, level, method, engine_version)` — the version is in
+there so bumping your engine re-runs its rows instead of mixing two builds'
+numbers into one mean. Two obligations fall on a new engine:
+
+1. **`version()` must change when the recogniser changes.** A constant string
+   would let an upgrade pass unnoticed through a resumed run.
+2. **Raise `OCRError`, do not return junk, when a page cannot be read.** The
+   harness records a failed or timed-out call as a row carrying a `status` and
+   no metrics. An engine that returns `""` instead would be scored as having
+   read a blank page, which is a CER of 1.0 reported as a measurement.
+
+The per-call timeout (`--timeout`) is a guard against a wedged run, not a
+deadline: it is a `SIGALRM`, so it aborts a subprocess engine like Tesseract
+promptly but can only interrupt an in-process engine like PaddleOCR when it
+next returns to the interpreter. Do not rely on it to bound a single call.
+
+**Store the transcript, always.** The harness writes every call's raw text and
+mean confidence to `outputs/ocr_eval/<label>.transcripts.jsonl`, and
+`eval-ocr --rescore` recomputes CER, WER and field accuracy from it against the
+references currently on disk without constructing an engine. This is not a
+convenience. A metric can be wrong for a reason that has nothing to do with the
+recogniser — when the generator's wall-clock defect was fixed, every CER in
+flight had been computed against a reference text describing a different
+document. v1's runner stored its transcripts and so could be re-scored and
+cleared; `eval-ocr` did not, and 247 completed calls were lost. A new engine
+gets this for free, but `read_detailed` must return the text it actually
+produced rather than a reconstruction, or the stored transcript is not evidence
+of anything.
 
 ---
+
+## 2a. The widened OCR interface
+
+`OCREngine` carries two reading methods and a version:
+
+```python
+class OCREngine(Protocol):
+    name: str
+
+    def read(self, image) -> str: ...
+    def read_detailed(self, image, include_words: bool = True) -> OCRResult: ...
+    def version(self) -> str: ...
+```
+
+`OCRResult` is a Pydantic model: the transcript, `mean_confidence` on 0-100,
+`words` as `WordBox` entries with `(left, top, width, height)` and a per-entry
+confidence, plus `engine`, `engine_version` and `granularity`.
+
+Two details that look like style and are not:
+
+**`read` is a thin wrapper, and `include_words` is why it can be.** For
+Tesseract the transcript comes from `image_to_string` and the geometry from a
+second `image_to_data` pass. Making `read` always collect words would double
+the cost of every call in the v1 evaluation for data it immediately discards,
+so the wrapper passes `include_words=False` and `read` stays exactly as
+expensive as it was.
+
+**The transcript is never rebuilt from the word boxes.** That would be the tidy
+way to make `read_detailed` the single source, and it would be wrong:
+Tesseract's layout analysis puts line breaks and spacing into the string form
+that the word table cannot reproduce, and every CER number in `results/` was
+computed against the string form. Deriving the text from boxes would silently
+change every historical result while every test still passed.
+
+**`mean_confidence` is `None`, not `0.0`, when nothing was measured.** "Not
+measured" and "measured, and terrible" are different claims, and the agent's
+"unreadable document" rule has to tell them apart.
 
 ## 3. Document classification (CNN / ViT)
 
@@ -183,7 +297,8 @@ enhance_image -> run_ocr -> classify_document -> extract_fields
   need a document/page distinction throughout.
 - **Non-rectangular capture.** `perspective_correct` exists as a stage but the
   synthetic corpus has no projective distortion, so it is untested on real data.
-- **Word-level confidences and geometry.** `OCREngine.read` returns a plain string.
-  Field extraction will eventually want `image_to_data` output (per-word boxes and
-  confidences); that means widening the protocol with a second method, which is a
-  real interface change rather than a drop-in.
+- ~~**Word-level confidences and geometry.**~~ **Done.** This was listed here as a
+  real interface change rather than a drop-in, and that turned out to be the right
+  call: the change was small but the constraint around it was sharp. See
+  *The widened OCR interface* below for what it looks like and why `read` is
+  implemented the way it is.
