@@ -123,7 +123,7 @@ PaddleOCR was worse than Tesseract on raw input, not better, and the pipeline
 hurt it *more* than it hurt Tesseract — a further 5.5 CER points. The half of
 the prediction that did hold is that preprocessing is not free: raw Tesseract
 beats the pipeline on field accuracy by 11.2 points, because the pipeline
-erases decimal points. See PLAN.md for the numbers and for what they imply
+erases decimal points. See docs/DESIGN_DECISIONS.md for the numbers and for what they imply
 about which transcript the agent should trust.
 
 `doculens eval-ocr` runs it: every installed engine against raw and

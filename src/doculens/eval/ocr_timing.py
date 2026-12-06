@@ -1,6 +1,6 @@
 """Measuring what an OCR comparison will cost before paying for it.
 
-Session 3a shipped ``eval-ocr`` and then ran it blind: a 6-document run took
+The OCR comparison harness shipped ``eval-ocr`` and then ran it blind: a 6-document run took
 about 31 minutes and nobody knew that in advance. The projection here exists so
 the next run is a decision rather than a surprise -- time a handful of real
 calls per method, then multiply by the *real* number of calls the selected

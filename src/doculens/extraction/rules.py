@@ -2,7 +2,7 @@
 
 This is the extractor the full-test-set numbers come from. It is deterministic,
 costs nothing, needs no key and no network, and it reproduces exactly -- which
-is why PLAN.md reserves the whole test set for it and gives the LLM a labelled
+is why docs/DESIGN_DECISIONS.md reserves the whole test set for it and gives the LLM a labelled
 sample beside it rather than instead of it.
 
 Both generated layouts print ``Label: Value`` one field per line, so the spine
@@ -27,7 +27,7 @@ because that is where the structure survives.
 a policy number, a GSTIN, a date, an amount -- the pattern is used to pull the
 value out of a noisy line and to decide confidence. A value that matches its
 pattern is reported at high confidence; one that does not is still reported,
-at low confidence, because Session 7 escalates on low confidence and silently
+at low confidence, because the agent workflow escalates on low confidence and silently
 dropping the field would deny it the chance.
 
 Every known key for the document type appears in the result, with ``None``
@@ -449,7 +449,7 @@ def _value_from(
         return text, CONFIDENCE_NO_PATTERN, index
     # Keep the best available reading: a value that fails its shape check is
     # still the best reading available, and reporting it at low confidence lets
-    # Session 7 escalate instead of seeing a silently absent field.
+    # The agent workflow escalate instead of seeing a silently absent field.
     return text, CONFIDENCE_PATTERN_FAILED, index
 
 

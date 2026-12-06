@@ -261,6 +261,7 @@ class CNNClassifierConfig:
     lr: float
     device: str
     augment_share: float
+    weights: str = ""
 
 
 @dataclass(frozen=True)
@@ -335,10 +336,28 @@ class AgentConfig:
             Tesseract is the only method whose confidence tracks error.
         amount_tolerance: Relative tolerance between the raw and pipeline reads
             of an amount; disagreement beyond it ESCALATEs.
+        label_window_chars: How far before an evidence span its field's printed
+            label may sit and still count as adjacent.
+        max_tool_calls: Hard limit on tool calls per bundle.
+        max_seconds: Hard wall-clock limit per bundle.
+        explanation: ``template`` (deterministic) or ``llm`` (validated, with
+            the template as fallback). The LLM never touches the decision.
+        trace_path: JSONL trace, every string PII-masked.
+        ocr_cache_path: JSONL OCR cache keyed by (image sha256, engine, mode).
+        document_types: ``stored`` takes each page's type from the bundle (oracle,
+            the first evaluation); ``classifier`` takes it from the selected
+            classifier and ESCALATEs when it disagrees with the declared type.
     """
 
     min_raw_confidence: float
     amount_tolerance: float
+    label_window_chars: int = 80
+    max_tool_calls: int = 40
+    max_seconds: float = 180.0
+    explanation: str = "template"
+    document_types: str = "stored"
+    trace_path: str = "outputs/agent_trace.jsonl"
+    ocr_cache_path: str = "outputs/ocr_cache/agent_ocr.jsonl"
 
 
 @dataclass(frozen=True)
@@ -351,7 +370,7 @@ class ExtractionConfig:
             ``eval-ocr`` method (for example ``tesseract_pipeline_full``).
         schema_mode: ``strict`` constrains field keys to the known set;
             ``loose`` lets the model name its own keys. Both exist because
-            PLAN.md requires the per-field accuracy to be measured before and
+            docs/DESIGN_DECISIONS.md requires the per-field accuracy to be measured before and
             after the constraint rather than assumed.
         sample_size: Documents in the real-LLM sample. A sample, never the
             test set.
@@ -952,6 +971,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
             lr=float(cls_cnn.get("lr", 3e-4)),
             device=str(cls_cnn.get("device", "auto")),
             augment_share=float(cls_cnn.get("augment_share", 0.7)),
+            weights=str(cls_cnn.get("weights", "")),
         ),
     )
 
@@ -998,7 +1018,20 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
     agent = AgentConfig(
         min_raw_confidence=float(agent_raw.get("min_raw_confidence", 90.0)),
         amount_tolerance=float(agent_raw.get("amount_tolerance", 0.01)),
+        label_window_chars=int(agent_raw.get("label_window_chars", 80)),
+        max_tool_calls=int(agent_raw.get("max_tool_calls", 40)),
+        max_seconds=float(agent_raw.get("max_seconds", 180.0)),
+        explanation=str(agent_raw.get("explanation", "template")),
+        document_types=str(agent_raw.get("document_types", "stored")),
+        trace_path=str(agent_raw.get("trace_path", "outputs/agent_trace.jsonl")),
+        ocr_cache_path=str(agent_raw.get("ocr_cache_path", "outputs/ocr_cache/agent_ocr.jsonl")),
     )
+    if agent.document_types not in ("stored", "classifier"):
+        raise ConfigError(
+            f"agent.document_types must be stored or classifier, got {agent.document_types!r}"
+        )
+    if agent.explanation not in ("template", "llm"):
+        raise ConfigError(f"agent.explanation must be template or llm, got {agent.explanation!r}")
 
     return Config(
         seed=seed,

@@ -1,7 +1,7 @@
 """Pydantic models for claim bundles, rule hits and decisions.
 
-These are the contracts every later session reads and writes: the MCP tools
-(Session 6) take and return them, and the agent (Session 7) emits a
+These are the contracts every later component reads and writes: the MCP tools
+(the MCP server) take and return them, and the agent (the agent workflow) emits a
 :class:`BundleVerdict`. They are Pydantic rather than dataclasses because they
 cross a tool boundary and must validate what arrives.
 
@@ -79,7 +79,7 @@ class DocumentRecord(BaseModel):
         fields: Ground-truth ``key -> value`` field map.
         text: Ground-truth rendered text.
         readable: False when the capture is too degraded to transcribe. At this
-            layer it is set by construction; from Session 3 it is derived from
+            layer it is set by construction; from the learned vision it is derived from
             measured OCR confidence.
         ocr_confidence: Mean per-word OCR confidence in ``[0, 100]`` once
             measured; ``None`` until then.

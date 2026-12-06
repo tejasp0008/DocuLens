@@ -113,13 +113,13 @@ generated document carries a measured `ocr_confidence` (0 of all of them), so
 the low-confidence branch of the unreadable-document rule has never run on this
 data. A `validate_claim` ACCEPT is evidence the rules are coherent, not that the
 pipeline copes with degraded pages. Every result carries a `basis` field saying
-so. The image-to-decision path is Session 7's agent loop.
+so. The image-to-decision path is the agent workflow's agent loop.
 
 **3. `search_policy_rules` can return clauses that do not apply.** Retrieval
 always returns the nearest of 52 clauses. `supported: false` means the support
 gate found no real evidence and the clauses are only the nearest — a caller must
 not decide from them. The gate misses 19% of answerable queries and admits 1 of
-15 unanswerable ones (test split); see PLAN.md Session 5b. The corpus is
+15 unanswerable ones (test split); see docs/DESIGN_DECISIONS.md (retrieval hardening). The corpus is
 synthetic and written by the same author as the evaluation queries.
 
 **4. `classify_document` is a synthetic-template result.** Five fixed layouts

@@ -1,0 +1,21 @@
+bundle_id,decision,explanation_source,detail,tokens,model
+bundle_001,ACCEPT,template_fallback,citations not grounded in the input,436,openai/gpt-oss-20b
+bundle_004,ESCALATE,llm,validated,523,openai/gpt-oss-20b
+bundle_023,ESCALATE,llm,validated,506,openai/gpt-oss-20b
+bundle_060,ACCEPT,template_fallback,citations not grounded in the input,0,openai/gpt-oss-20b
+bundle_064,REJECT,llm,validated,652,openai/gpt-oss-20b
+bundle_099,REJECT,llm,validated,530,openai/gpt-oss-20b
+bundle_118,REJECT,llm,validated,498,openai/gpt-oss-20b
+bundle_123,ACCEPT,template_fallback,citations not grounded in the input,0,openai/gpt-oss-20b
+bundle_139,ACCEPT,template_fallback,citations not grounded in the input,0,openai/gpt-oss-20b
+bundle_179,REJECT,llm,validated,515,openai/gpt-oss-20b
+bundle_185,ACCEPT,template_fallback,citations not grounded in the input,0,openai/gpt-oss-20b
+bundle_213,ESCALATE,llm,validated,677,openai/gpt-oss-20b
+bundle_234,ACCEPT,template_fallback,citations not grounded in the input,0,openai/gpt-oss-20b
+bundle_244,REJECT,llm,validated,568,openai/gpt-oss-20b
+bundle_256,REJECT,llm,validated,653,openai/gpt-oss-20b
+bundle_264,ESCALATE,llm,validated,533,openai/gpt-oss-20b
+bundle_281,ACCEPT,template_fallback,citations not grounded in the input,0,openai/gpt-oss-20b
+bundle_289,ESCALATE,llm,validated,531,openai/gpt-oss-20b
+bundle_291,REJECT,llm,validated,516,openai/gpt-oss-20b
+bundle_292,ESCALATE,llm,validated,512,openai/gpt-oss-20b

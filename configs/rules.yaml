@@ -91,6 +91,6 @@ rules:
       A submitted document is not legible enough to be relied upon, so its
       contents cannot be verified.
     params:
-      # Applied only once OCR confidence is actually measured (Session 3).
+      # Applied only once OCR confidence is actually measured (the learned vision).
       # Until then documents are flagged unreadable by construction.
       min_confidence: 55.0

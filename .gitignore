@@ -35,3 +35,7 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Local assistant state and private notes
+.claude/
+docs/RESUME_BULLETS.md

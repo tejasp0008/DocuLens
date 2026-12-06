@@ -18,6 +18,7 @@
 <nav class="tabs" role="tablist">
   <button class="tab active" id="tab-upload" role="tab" aria-selected="true">Upload images</button>
   <button class="tab" id="tab-corpus" role="tab" aria-selected="false">Controlled corpus</button>
+  <button class="tab" id="tab-decide" role="tab" aria-selected="false">Claim decision</button>
 </nav>
 
 <main>
@@ -152,6 +153,17 @@
   <img id="lightbox-img" alt="">
 </div>
 
+<section id="view-decide" hidden>
+  <section class="controls" aria-label="Claim decision">
+    <label>Bundle <select id="bundle"></select></label>
+    <button id="decide-run" class="run">Decide</button>
+    <span class="hint">Stored bundles only. Tool routing is fixed in code; no LLM chooses a tool or a decision.</span>
+  </section>
+  <p id="decide-status" class="status" role="status"></p>
+  <div id="decide-out"></div>
+</section>
+
 <script src="/static/app.js"></script>
+<script src="/static/decide.js"></script>
 </body>
 </html>

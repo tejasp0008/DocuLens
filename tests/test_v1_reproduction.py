@@ -1,10 +1,10 @@
 """The committed v1 numbers must still be reproducible from the corpus on disk.
 
 This is the check that would have caught the generator's wall-clock defect
-three sessions earlier, and it is a test rather than a one-off script so it
+several development stages earlier, and it is a test rather than a one-off script so it
 cannot quietly lapse again.
 
-**Why it compares what it compares.** Session 1b verified that the current
+**Why it compares what it compares.** the data hardening verified that the current
 generator produced byte-identical output to the generator at tag `v1-dip` —
 both run on the same day, against each other. Two implementations agreeing
 says nothing when both read the same wall clock, and in fact both were wrong

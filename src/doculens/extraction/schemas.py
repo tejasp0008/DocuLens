@@ -1,6 +1,6 @@
 """Per-document-type field schemas, with the keys pinned and each one described.
 
-Session 2b found the reason this module exists. The same model, on the same
+The llm follow-up work found the reason this module exists. The same model, on the same
 prompt, returned ``key='total_payable'`` under ``json_object`` and
 ``key='Total Amount Payable'`` under ``json_schema``: two names for one field.
 A free-text key means nothing downstream can match an extracted field to the
@@ -16,11 +16,11 @@ is told what a field means instead of inferring it from the name --
 nothing in the names says which is which.
 
 :data:`LooseExtraction` is the deliberately unconstrained counterpart, kept
-because PLAN.md requires the effect of constraining the keys to be *measured*
+because docs/DESIGN_DECISIONS.md requires the effect of constraining the keys to be *measured*
 rather than assumed. It is the same request with ``key: str``.
 
 Values are ``str | None``. ``None`` means "not on the page, or unreadable", and
-is always preferable to a guess: a missing field escalates in Session 7,
+is always preferable to a guess: a missing field escalates in the agent workflow,
 whereas an invented one is a wrong answer that looks like a right one. The
 strict JSON mode requires every key to be present, so absence is carried in
 the value rather than by omission -- see
@@ -42,7 +42,7 @@ DOC_TYPES = ("claim_form", "invoice", "repair_estimate", "pan_card", "driving_li
 ``pan_card`` and ``driving_licence`` appear only inside claim bundles, and
 ``repair_estimate`` appears only in the classifier corpus -- which stores
 images and no field supervision, so it has a schema here but no scored
-documents. See PLAN.md.
+documents. See docs/DESIGN_DECISIONS.md.
 """
 
 

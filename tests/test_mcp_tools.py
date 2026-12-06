@@ -63,7 +63,7 @@ def test_it_satisfies_the_tool_service_protocol(tools):
 
 
 def test_exactly_the_six_planned_tools_are_exposed(tools):
-    """The Session 6 contract: the surface PLANNED_TOOLS promised, no more, no less."""
+    """The MCP server contract: the surface PLANNED_TOOLS promised, no more, no less."""
     assert [spec.name for spec in tools.list_tools()] == [t.name for t in PLANNED_TOOLS]
 
 
@@ -273,7 +273,7 @@ def test_run_ocr_reports_the_engine_and_version(tools):
 
 @pytest.mark.skipif(not (HAS_TESSERACT and HAS_CORPUS), reason="needs tesseract and the corpus")
 def test_run_ocr_raw_is_the_default(tools):
-    """Session 4b: raw Tesseract is the primary read, the pipeline the fallback."""
+    """The extraction hardening: raw Tesseract is the primary read, the pipeline the fallback."""
     result = tools.call_tool("run_ocr", {"image": {"path": "data/clean/doc_002.png"}})
     assert result["preprocessing"] == "raw"
 
@@ -307,8 +307,11 @@ def test_classify_document_carries_the_synthetic_caveat(tools):
 
 
 def test_classify_without_a_trained_model_says_what_to_run(tools, tmp_path, config, tiny_page):
+    no_weights = dataclasses.replace(config.classifier.cnn, weights="")
     relocated = dataclasses.replace(
-        config, paths=dataclasses.replace(config.paths, outputs_dir=tmp_path)
+        config,
+        paths=dataclasses.replace(config.paths, outputs_dir=tmp_path),
+        classifier=dataclasses.replace(config.classifier, cnn=no_weights),
     )
     result = DocuLensTools(relocated).call_tool(
         "classify_document", {"image": {"data_base64": _png_b64(tiny_page)}}
@@ -394,7 +397,7 @@ def test_search_reports_support_for_an_answerable_query(tools):
 
 
 def test_search_reports_no_support_for_an_out_of_corpus_query(tools):
-    """What Session 7's ESCALATE rule reads: the passages are only the nearest."""
+    """What the agent workflow's ESCALATE rule reads: the passages are only the nearest."""
     result = tools.call_tool("search_policy_rules", {"query": "veterinary bills for a dog"})
     assert result["supported"] is False
     assert result["clauses"], "the nearest clauses are still returned"
@@ -513,7 +516,7 @@ def _session_script(body: str) -> str:
 
 @requires_mcp
 def test_the_server_starts_and_lists_its_six_tools_over_stdio():
-    """The Session 6 requirement, against the real transport."""
+    """The MCP server requirement, against the real transport."""
     result = _run_stdio_session(
         _session_script("""
         return {"tools": [t.name for t in listed.tools]}
@@ -616,7 +619,7 @@ def test_no_generated_document_carries_a_measured_ocr_confidence(config):
     """The measured fact the basis note rests on, pinned so it cannot go stale.
 
     If this starts failing, bundles have begun carrying real confidence and the
-    note -- and Session 7's reliance on it -- needs rewriting, not this test
+    note -- and the agent workflow's reliance on it -- needs rewriting, not this test
     loosening.
     """
     import json

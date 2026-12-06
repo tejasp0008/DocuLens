@@ -3,7 +3,7 @@
 A timm ResNet-18 with ImageNet weights, fine-tuned for a handful of epochs on
 CPU or Apple MPS. Chosen for being the smallest thing that is honestly a
 "pretrained CNN": at 224x224 and a few dozen training pages it trains in
-around a minute, which keeps the whole session reproducible on a laptop.
+around a minute, which keeps the whole run reproducible on a laptop.
 
 Reproducibility is taken seriously here because a seeded claim is easy to make
 and easy to get wrong. Every source of randomness that affects the result --
@@ -216,7 +216,7 @@ class CNNClassifier:
         model.eval()
         self._model = model
 
-    def fit_batches(self, batches, n_classes_hint: Sequence[str]) -> None:
+    def fit_batches(self, batches, n_classes_hint: Sequence[str], on_epoch=None) -> None:
         """Fine-tune from a per-epoch generator, so augmentation can vary.
 
         Args:
@@ -224,6 +224,8 @@ class CNNClassifier:
                 of ``(image, label)`` pairs.
             n_classes_hint: The full class list, so the head is sized even if
                 an epoch happens not to contain every class.
+            on_epoch: Optional callback ``(epoch_number, mean_train_loss)``,
+                called with the model in eval mode and usable for ``predict``.
         """
         torch = _torch()
         self._seed_everything()
@@ -252,6 +254,11 @@ class CNNClassifier:
                 optimiser.step()
                 total += float(loss.item()) * len(batch)
             logger.info("epoch %d/%d loss %.4f", epoch + 1, self.epochs, total / len(x))
+            if on_epoch is not None:
+                model.eval()
+                self._model = model
+                on_epoch(epoch + 1, total / len(x))
+                model.train()
         model.eval()
         self._model = model
 

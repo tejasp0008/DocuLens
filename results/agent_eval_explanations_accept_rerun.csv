@@ -1,0 +1,8 @@
+bundle_id,decision,explanation_source,detail,tokens,model
+bundle_001,ACCEPT,llm,validated,489,openai/gpt-oss-20b
+bundle_060,ACCEPT,llm,validated,0,openai/gpt-oss-20b
+bundle_123,ACCEPT,llm,validated,0,openai/gpt-oss-20b
+bundle_139,ACCEPT,llm,validated,0,openai/gpt-oss-20b
+bundle_185,ACCEPT,llm,validated,0,openai/gpt-oss-20b
+bundle_234,ACCEPT,llm,validated,0,openai/gpt-oss-20b
+bundle_281,ACCEPT,llm,validated,0,openai/gpt-oss-20b

@@ -27,7 +27,7 @@ dependencies = [
 dev = ["pytest>=8.0", "ruff>=0.5"]
 # v2 extras. Heavy dependencies live here, never in `dependencies`, so that the
 # core install stays light and `make all` keeps reproducing v1 without them.
-# Each extra is filled in by the session that needs it (see PLAN.md), not
+# Each extra is filled in when the component that needs it lands (see docs/DESIGN_DECISIONS.md), not
 # pinned ahead of that decision.
 ml = [
   # Verified on macOS 26 arm64 (Apple M5) on 2026-12-03. The opencv pins are

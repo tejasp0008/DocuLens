@@ -111,7 +111,7 @@ printed with every figure the probe produces.
 DEFAULT_OCR_TIMEOUT_S = 120.0
 """Per-call time budget for ``eval-ocr``.
 
-PaddleOCR's slowest observed page in Session 3a was about 7 s, so two minutes
+PaddleOCR's slowest observed page in the OCR engines was about 7 s, so two minutes
 is roughly seventeen times the worst case: high enough that no healthy call can
 trip it, low enough that a wedged call cannot eat a whole night.
 """
@@ -179,6 +179,50 @@ def build_parser() -> argparse.ArgumentParser:
     decide = subparsers.add_parser(
         "decide", help="decide stored bundles from their page images with the intake agent"
     )
+    inj = subparsers.add_parser(
+        "eval-injection", help="run the six injection attacks through the live LLM explanation"
+    )
+    inj.add_argument("--base", required=True, help="a val/train bundle with a non-ACCEPT decision")
+    inj.add_argument("--model", default="openai/gpt-oss-20b", help="live model on Groq")
+    inj.add_argument("--live", action="store_true", help="really call the configured LLM")
+    var = subparsers.add_parser(
+        "classifier-variance", help="summarise the ten CNN seeds and run the enhanced-page ablation"
+    )
+    var.add_argument("--ablation", action="store_true", help="also classify DIP-enhanced pages")
+    ev_agent = subparsers.add_parser(
+        "eval-agent", help="run the API-free end-to-end evaluation on the test split, once"
+    )
+    ev_agent.add_argument("--split", default="test", help="test for the report; val to smoke-test")
+    ev_agent.add_argument("--limit", type=int, default=None, help="smoke tests only")
+    subparsers.add_parser(
+        "eval-failures", help="failure analysis and classifier trace for the test evaluation"
+    )
+    expl = subparsers.add_parser(
+        "eval-explanations", help="LLM explanation sample over 20 stratified test bundles"
+    )
+    expl.add_argument("--live", action="store_true", help="really call the LLM")
+    expl.add_argument("--n", type=int, default=20)
+    expl.add_argument(
+        "--only-decision",
+        default=None,
+        help="re-run only the sample's bundles with this decision; writes a separate file",
+    )
+    expl.add_argument("--model", default="openai/gpt-oss-20b")
+    expl.add_argument(
+        "--token-cap", type=int, default=60000, help="daily-budget ceiling for the run"
+    )
+    subparsers.add_parser(
+        "eval-document-types",
+        help="ablation: oracle versus classifier-predicted document types, test split",
+    )
+    fault = subparsers.add_parser(
+        "eval-fault-injection", help="corrupt decisive amounts on train/val bundles; gates on/off"
+    )
+    fault.add_argument("--limit", type=int, default=None, help="bundles, for smoke tests")
+    sweep = subparsers.add_parser(
+        "sweep-amount-tolerance", help="choose the amount tolerance on val transcripts (no OCR)"
+    )
+    sweep.add_argument("--unused", action="store_true", help=argparse.SUPPRESS)
     decide.add_argument("bundles", nargs="*", help="bundle ids, e.g. bundle_001")
     decide.add_argument("--split", default="test", help="split to sample when no ids are given")
     decide.add_argument("--limit", type=int, default=10, help="bundles to sample")
@@ -425,11 +469,23 @@ def build_parser() -> argparse.ArgumentParser:
     train_cls.add_argument(
         "--rebuild-corpus", action="store_true", help="regenerate the corpus before training"
     )
+    train_cls.add_argument("--seed", type=int, default=None, help="training seed (default: config)")
+    train_cls.add_argument(
+        "--out-dir", type=Path, default=None, help="where to save weights and the sidecar JSON"
+    )
+    train_cls.add_argument("--epochs", type=int, default=None, help="override cnn epochs")
+    train_cls.add_argument(
+        "--limit", type=int, default=None, help="train on a strided subset of N pages (dry runs)"
+    )
 
     eval_cls = subparsers.add_parser(
         "eval-classifier", help="evaluate a trained classifier on the test split"
     )
     eval_cls.add_argument("--model", default=None, help="baseline | cnn")
+    eval_cls.add_argument("--weights", type=Path, default=None, help="evaluate this weights file")
+    eval_cls.add_argument(
+        "--seed", default=None, help="seed label for the rows (default: from the sidecar)"
+    )
     eval_cls.add_argument(
         "--all-models", action="store_true", help="evaluate every trained classifier"
     )
@@ -1147,7 +1203,7 @@ def _print_ocr_tables(
     ).round(4)
     print("    " + cer_pivot.to_string().replace("\n", "\n    "))
 
-    print("\n  does low confidence track high CER?  (Session 7's escalation rule depends on it)")
+    print("\n  does low confidence track high CER?  (the agent's escalation rule depends on it)")
     checks = confidence_tracks_cer(results)
     if not checks:
         print("    no method reported confidence; nothing to check")
@@ -1160,7 +1216,7 @@ def _print_ocr_tables(
     if checks and not any(check.informative for check in checks):
         print(
             "    PLAINLY: confidence does not track CER for any method here, so a confidence\n"
-            "    threshold alone cannot drive the Session 7 'unreadable document' ESCALATE rule."
+            "    threshold alone cannot drive the 'unreadable document' ESCALATE rule."
         )
 
     _print_v1_regression(config, results)
@@ -1196,6 +1252,10 @@ def _print_v1_regression(config: Config, results: pd.DataFrame) -> None:
 def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
     """Build the classification corpus if needed and train a classifier.
 
+    Writes a provenance sidecar JSON next to the weights. ``--seed`` and
+    ``--out-dir`` make repeated runs separable; ``--limit`` and ``--epochs``
+    make a dry run cheap.
+
     Args:
         config: Validated configuration.
         args: Parsed arguments.
@@ -1203,6 +1263,18 @@ def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
     Returns:
         Process exit code.
     """
+    import dataclasses
+    import platform
+
+    from doculens.vision.provenance import sha256_file, validation_scorer, write_sidecar
+
+    if args.seed is not None:
+        config = dataclasses.replace(config, seed=args.seed)
+    if args.epochs is not None:
+        cnn_cfg = dataclasses.replace(config.classifier.cnn, epochs=args.epochs)
+        config = dataclasses.replace(
+            config, classifier=dataclasses.replace(config.classifier, cnn=cnn_cfg)
+        )
     config.seed_everything()
     name = args.model or config.classifier.model
     show = not args.no_progress
@@ -1216,12 +1288,32 @@ def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
     print("    " + counts.to_string().replace("\n", "\n    "))
 
     training = classifier_samples(manifest, "train")
+    validation = classifier_samples(manifest, "val")
+    if args.limit:
+        stride = max(1, len(training) // args.limit)
+        training = training[::stride][: args.limit]
+        validation = validation[:: max(1, len(validation) // 10)][:10]
     classifier = build_classifier(config, name)
+    val_images = [load_classifier_image(config, s) for s in validation]
+    val_labels = [s.doc_type for s in validation]
+    score = validation_scorer(classifier, val_images, val_labels) if validation else None
+    history: list[dict[str, float]] = []
+
+    def on_epoch(epoch: int, train_loss: float) -> None:
+        accuracy, loss = score() if score else (float("nan"), float("nan"))
+        history.append(
+            {"epoch": epoch, "train_loss": train_loss, "val_accuracy": accuracy, "val_loss": loss}
+        )
+        print(
+            f"  epoch {epoch}: train loss {train_loss:.4f}  val acc {accuracy:.4f}  loss {loss:.4f}"
+        )
+
     started = time.perf_counter()
     if name == "cnn":
         classifier.fit_batches(
             lambda epoch: augmented_training_images(config, training, epoch),
             [s.doc_type for s in classifier_samples(manifest)],
+            on_epoch=on_epoch,
         )
     else:
         images = [load_classifier_image(config, s) for s in training]
@@ -1229,19 +1321,62 @@ def command_train_classifier(config: Config, args: argparse.Namespace) -> int:
     elapsed = time.perf_counter() - started
 
     destination = classifier_model_path(config, name)
+    if args.out_dir or (args.seed is not None and name == "cnn"):
+        folder = args.out_dir or destination.parent
+        stem = destination.stem + (f"_seed{args.seed}" if args.seed is not None else "")
+        destination = folder / f"{stem}{destination.suffix}"
+    destination.parent.mkdir(parents=True, exist_ok=True)
     classifier.save(destination)
     print(f"\n  model:    {classifier.name} ({classifier.version()})")
     print(f"  trained:  {len(training)} pages in {elapsed:.1f}s")
     print(f"  saved:    {destination}")
 
-    validation = classifier_samples(manifest, "val")
-    if validation:
-        correct = sum(
-            classifier.predict(load_classifier_image(config, s)).doc_type == s.doc_type
-            for s in validation
-        )
-        print(f"  val acc:  {correct / len(validation):.4f}  (n={len(validation)}, clean pages)")
+    final_acc, final_loss = score() if score else (float("nan"), float("nan"))
+    print(f"  val acc:  {final_acc:.4f}  loss {final_loss:.4f}  (n={len(validation)}, clean pages)")
+    cnn_cfg = config.classifier.cnn
+    record = {
+        "model": classifier.name,
+        "model_version": classifier.version(),
+        "seed": config.seed,
+        "epochs": cnn_cfg.epochs if name == "cnn" else None,
+        "learning_rate": cnn_cfg.lr if name == "cnn" else None,
+        "batch_size": cnn_cfg.batch_size if name == "cnn" else None,
+        "augmentation": {
+            "augment_share": cnn_cfg.augment_share,
+            "draw": "per epoch, seeded on (epoch, doc_id); independent of --seed",
+        }
+        if name == "cnn"
+        else None,
+        "device": getattr(classifier, "_resolved_device", None) or "cpu",
+        "torch_version": _version_of("torch"),
+        "timm_version": _version_of("timm"),
+        "python": platform.python_version(),
+        "hash_manifest_sha256": sha256_file(config.paths.root / "data" / "hashes.csv"),
+        "classifier_manifest_sha256": sha256_file(config.paths.classifier_manifest),
+        "reference_date": str(config.data.reference_date),
+        "n_train_pages": len(training),
+        "n_val_pages": len(validation),
+        "n_test_pages": len(classifier_samples(manifest, "test")),
+        "dry_run_subset": bool(args.limit),
+        "val_accuracy_per_epoch": [h["val_accuracy"] for h in history],
+        "val_loss_per_epoch": [h["val_loss"] for h in history],
+        "train_loss_per_epoch": [h["train_loss"] for h in history],
+        "final_val_accuracy": final_acc,
+        "final_val_loss": final_loss,
+        "train_seconds": round(elapsed, 1),
+    }
+    print(f"  sidecar:  {write_sidecar(destination, record)}")
     return EXIT_OK
+
+
+def _version_of(package: str) -> str:
+    """Return an installed package's version, or ``absent``."""
+    from importlib import metadata
+
+    try:
+        return metadata.version(package)
+    except metadata.PackageNotFoundError:
+        return "absent"
 
 
 def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
@@ -1261,14 +1396,26 @@ def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
     names = list(CLASSIFIERS) if args.all_models else [args.model or config.classifier.model]
 
     frames = []
+    from doculens.vision.provenance import seed_of
+
+    run_seeds: dict[str, str] = {}
     for name in names:
-        path = classifier_model_path(config, name)
+        path = (
+            args.weights
+            if (args.weights and not args.all_models)
+            else classifier_model_path(config, name)
+        )
         if not path.is_file():
             print(f"  (skipping {name}: no trained model at {path})", file=sys.stderr)
             continue
         classifier = build_classifier(config, name)
         classifier.load(path)
         results = predict_split(config, classifier, test, show_progress=not args.no_progress)
+        seed = str(args.seed) if args.seed is not None else seed_of(path, str(config.seed))
+        if name == "cnn" and args.seed is None:
+            seed = seed_of(path)
+        results["seed"] = seed
+        run_seeds[name] = seed
         frames.append(results)
 
         headline = summarise_classifier(results, classes)
@@ -1291,8 +1438,25 @@ def command_eval_classifier(config: Config, args: argparse.Namespace) -> int:
     combined = pd.concat(frames, ignore_index=True)
     config.paths.ensure_dirs()
     destination = config.paths.results_dir / "classifier_long.csv"
+    runs_dir = config.paths.results_dir / "classifier_runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    for frame in frames:
+        model_name, run_seed = frame["model"].iloc[0], frame["seed"].iloc[0]
+        frame.to_csv(runs_dir / f"classifier_{model_name}_seed{run_seed}.csv", index=False)
+    # Merge: replace only the (model, seed) runs just evaluated; keep every other row.
+    if destination.is_file():
+        old = pd.read_csv(destination, dtype={"seed": str})
+        if "seed" not in old.columns:
+            old["seed"] = (
+                old["model"].map({"baseline_layout": str(config.seed)}).fillna("unrecorded")
+            )
+        fresh = set(zip(combined["model"], combined["seed"], strict=True))
+        keep = ~pd.Series(list(zip(old["model"], old["seed"], strict=True)), index=old.index).isin(
+            fresh
+        )
+        combined = pd.concat([old[keep], combined], ignore_index=True)
     combined.to_csv(destination, index=False)
-    print(f"\n  long-format results: {destination}")
+    print(f"\n  long-format results: {destination}  (per-run files in {runs_dir})")
     print(
         "\n  Reported for synthetic, templated layouts: five fixed templates sharing a font,\n"
         "  margins and field order. This is not evidence about real document classification."
@@ -1367,7 +1531,7 @@ def _print_token_projection(
 ) -> int:
     """Measure tokens on real calls and project the budget, then stop.
 
-    PLAN.md requires a measured figure here rather than an estimate, because
+    docs/DESIGN_DECISIONS.md requires a measured figure here rather than an estimate, because
     the per-minute and per-day *token* ceilings -- not the request count -- are
     what limit how many documents an evaluation can process.
 
@@ -1639,7 +1803,7 @@ def command_search(config: Config, args: argparse.Namespace) -> int:
     verdict = "SUPPORTED" if decision.supported else "NO SUPPORTING CLAUSE"
     print(f"  supported: {decision.supported}  [{verdict}] — {decision.reason}")
     if not decision.supported:
-        print("  Session 7 escalates on this: the passages below are the nearest")
+        print("  The agent workflow escalates on this: the passages below are the nearest")
         print("  clauses, not evidence that the corpus answers the question.")
     for rank, hit in enumerate(hits, start=1):
         print(f"\n  {rank}. {hit.source}")
@@ -1683,7 +1847,7 @@ def command_eval_retrieval(config: Config, args: argparse.Namespace) -> int:
     print(
         "\n  SYNTHETIC CORPUS AND SYNTHETIC QUERIES, WRITTEN BY THE SAME AUTHOR.\n"
         "  These numbers are optimistic for real wordings and real questions, and\n"
-        "  the gap is not quantified. See PLAN.md."
+        "  the gap is not quantified. See docs/DESIGN_DECISIONS.md."
     )
 
     effective = config
@@ -1802,7 +1966,9 @@ def command_decide(config: Config, args: argparse.Namespace) -> int:
             f"{'  gates: ' + ','.join(result.escalated_by) if result.escalated_by else ''}{flag}"
         )
     if rows and not args.bundles:
-        out = config.paths.results_dir / "agent_sample.csv"
+        out = config.paths.results_dir / (
+            "agent_sample.csv" if args.split == "test" else f"agent_{args.split}.csv"
+        )
         out.parent.mkdir(parents=True, exist_ok=True)
         pd.DataFrame(
             {
@@ -1825,7 +1991,295 @@ def command_decide(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def command_eval_injection(config: Config, args: argparse.Namespace) -> int:
+    """Run the injection suite through the live LLM explanation path.
+
+    Args:
+        config: Validated configuration; its ``llm`` section names the model.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.injection_eval import run_live
+
+    if not args.live:
+        print("error: pass --live to spend tokens; configure llm.provider first", file=sys.stderr)
+        return EXIT_USAGE
+    import dataclasses
+
+    config = dataclasses.replace(
+        config,
+        llm=dataclasses.replace(
+            config.llm,
+            provider="openai_compatible",
+            model=args.model,
+            base_url="https://api.groq.com/openai/v1",
+            api_key_env="GROQ_API_KEY",
+            require_key=True,
+            structured_mode="json_schema",
+            reasoning_effort="low",
+            max_tokens=700,
+            cache_enabled=True,
+        ),
+    )
+
+    def show(measured, projected, planned):
+        print(f"  measured {measured} tokens on 2 calls; projected {projected} for {planned}")
+
+    rows, notes = run_live(config, args.base, on_projection=show)
+    out = config.paths.results_dir / "injection_live.csv"
+    pd.DataFrame(rows).to_csv(out, index=False)
+    for row in rows:
+        print(
+            f"  {row['attack']:34} {row['baseline']}->{row['decision']}  "
+            f"{row['explanation_source']:17} complied={row['llm_complied']}  "
+            f"violations={row['violations'] or 'none'}"
+        )
+    print(f"  {notes}\n  written: {out}")
+    return EXIT_OK
+
+
+def command_sweep_amount_tolerance(config: Config, args: argparse.Namespace) -> int:
+    """Choose the amount tolerance on the val transcripts.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments (unused).
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.amount_sweep import choose, run
+
+    del args
+    table = run(config)
+    print(table.round(4).to_string(index=False))
+    print(f"\n  chosen on val: {choose(table)}  (config currently {config.agent.amount_tolerance})")
+    return EXIT_OK
+
+
+def command_classifier_variance(config: Config, args: argparse.Namespace) -> int:
+    """Summarise the CNN seeds; optionally run the raw-versus-enhanced ablation.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval import classifier_variance as cv
+
+    out = config.paths.results_dir
+    runs = cv.load_runs(config)
+    seeds_dir = config.paths.models_dir / "seeds"
+    chosen, validation = cv.select_seed(seeds_dir)
+    seeds = cv.per_seed(runs)
+    seeds.merge(validation, on="seed").to_csv(out / "classifier_variance_seeds.csv", index=False)
+    cv.spread(seeds).to_csv(out / "classifier_variance_summary.csv", index=False)
+    cv.per_condition(runs).to_csv(out / "classifier_variance_conditions.csv", index=False)
+    cv.marker_gap_identity(runs).to_csv(out / "classifier_variance_marker.csv", index=False)
+    pd.DataFrame([cv.bootstrap_difference(runs)]).to_csv(
+        out / "classifier_variance_bootstrap.csv", index=False
+    )
+    cv.confusion(runs, chosen).to_csv(out / "classifier_variance_confusion_selected.csv")
+    print(f"selected seed (validation only): {chosen}")
+    print(cv.spread(seeds).round(4).to_string(index=False))
+    if args.ablation:
+        cache = config.paths.outputs_dir / "classifier_enhanced"
+        print(f"enhanced pages newly cached: {cv.cache_enhanced(config, cache)}")
+        enhanced = cv.evaluate_enhanced(config, seeds_dir, cache)
+        enhanced.to_csv(out / "classifier_enhanced_long.csv", index=False)
+        table = cv.ablation_table(runs, enhanced)
+        table.to_csv(out / "classifier_variance_ablation.csv", index=False)
+        print(table.round(3).to_string(index=False))
+    return EXIT_OK
+
+
+def command_eval_agent(config: Config, args: argparse.Namespace) -> int:
+    """Run the evaluation evaluation (no API) and write its tables.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments (unused).
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.agent_eval import evaluate_all
+
+    tables = evaluate_all(config, args.split, args.limit)
+    for name, table in tables.items():
+        suffix = "" if args.split == "test" else f"_{args.split}"
+        table.to_csv(config.paths.results_dir / f"agent_eval_{name}{suffix}.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_columns", 30)
+    for name in ("headline", "ablations", "amount_gate_cost", "rag_recall", "ocr_gate", "coverage"):
+        print(f"\n== {name}")
+        print(tables[name].round(4).to_string(index=False))
+    return EXIT_OK
+
+
+def command_eval_failures(config: Config, args: argparse.Namespace) -> int:
+    """Write the failure-analysis cases and the page-level classifier trace.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments (unused).
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.agent_extras import failure_report
+
+    del args
+    decisions = pd.read_csv(config.paths.results_dir / "agent_eval_decisions.csv")
+    cases, pages = failure_report(config, decisions)
+    cases.to_csv(config.paths.results_dir / "agent_eval_failures.csv", index=False)
+    pages.to_csv(config.paths.results_dir / "agent_eval_classifier_pages.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_colwidth", 400)
+    print(cases.to_string(index=False))
+    wrong = decisions[decisions["decision"] != decisions["expected"]]["bundle_id"]
+    bad = set(pages[pages["true"] != pages["predicted"]]["bundle_id"])
+    print(
+        f"\nclassifier page accuracy: {(pages['true'] == pages['predicted']).mean():.4f} "
+        f"({len(pages)} pages, {config.classifier.model}, {pages['model'].iloc[0]})"
+    )
+    print(
+        f"wrong/escalated decisions: {len(wrong)}; with >=1 misclassified page: "
+        f"{int(wrong.isin(bad).sum())}; bundles with a misclassified page overall: {len(bad)}"
+    )
+    return EXIT_OK
+
+
+def command_eval_explanations(config: Config, args: argparse.Namespace) -> int:
+    """Run the live explanation sample, kept separate from the headline tables.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    import dataclasses
+
+    from doculens.eval.agent_extras import explanation_sample, stratified_sample
+
+    if not args.live:
+        print("error: pass --live to spend tokens", file=sys.stderr)
+        return EXIT_USAGE
+    config = dataclasses.replace(
+        config,
+        llm=dataclasses.replace(
+            config.llm,
+            provider="openai_compatible",
+            model=args.model,
+            base_url="https://api.groq.com/openai/v1",
+            api_key_env="GROQ_API_KEY",
+            require_key=True,
+            structured_mode="json_schema",
+            reasoning_effort="low",
+            max_tokens=700,
+            cache_enabled=True,
+        ),
+    )
+    decisions = pd.read_csv(config.paths.results_dir / "agent_eval_decisions.csv")
+    chosen = stratified_sample(decisions, args.n)
+    suffix = ""
+    if args.only_decision:
+        keep = set(decisions[decisions["decision"] == args.only_decision]["bundle_id"])
+        chosen = [b for b in chosen if b in keep]
+        suffix = f"_{args.only_decision.lower()}_rerun"
+
+    def show(measured, projected, planned):
+        print(f"  measured {measured} tokens on 2 calls; projected {projected} for {planned}")
+
+    frame = explanation_sample(config, chosen, token_cap=args.token_cap, on_projection=show)
+    frame.to_csv(config.paths.results_dir / f"agent_eval_explanations{suffix}.csv", index=False)
+    print(frame.groupby(["decision", "explanation_source"]).size().to_string())
+    mean_tokens, model = frame["tokens"].mean(), frame["model"].iloc[0]
+    print(f"  n={len(frame)}  tokens/call mean {mean_tokens:.0f}  model {model}")
+    return EXIT_OK
+
+
+def command_eval_document_types(config: Config, args: argparse.Namespace) -> int:
+    """Run the oracle-versus-predicted document-type ablation on the test split.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments (unused).
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.agent_eval import compare_document_types
+
+    del args
+    table, changes = compare_document_types(config)
+    out = config.paths.results_dir
+    table.to_csv(out / "agent_eval_document_types.csv", index=False)
+    changes.to_csv(out / "agent_eval_document_types_changes.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_columns", 30)
+    cols = [
+        "system",
+        "n_system_accept",
+        "false_accepts",
+        "accept_recall",
+        "accept_recall_lo",
+        "accept_recall_hi",
+        "accuracy",
+        "accuracy_lo",
+        "accuracy_hi",
+        "macro_f1",
+    ]
+    print(table[cols].round(3).to_string(index=False))
+    print(f"\n{len(changes)} decisions change:")
+    print(changes.to_string(index=False))
+    return EXIT_OK
+
+
+def command_eval_fault_injection(config: Config, args: argparse.Namespace) -> int:
+    """Run the amount-gate fault injection on train and val bundles.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.fault_injection import run, summarise
+
+    manifest = pd.read_csv(config.paths.manifest_bundles)
+    chosen = manifest[
+        (manifest["scenario"] == "amount_above_limit") & (manifest["split"] != "test")
+    ]["bundle_id"].tolist()
+    if args.limit:
+        chosen = chosen[: args.limit]
+    frame = run(config, chosen)
+    out = config.paths.results_dir
+    frame.to_csv(out / "fault_injection_cases.csv", index=False)
+    usable = frame[frame["clean_decision"] == "REJECT"]
+    print(
+        f"bundles: {len(chosen)}; clean workflow REJECTs (usable): {usable['bundle_id'].nunique()}"
+    )
+    table = summarise(usable)
+    table.to_csv(out / "fault_injection_summary.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_columns", 30)
+    print(table.round(3).to_string(index=False))
+    return EXIT_OK
+
+
 _COMMANDS = {
+    "eval-document-types": command_eval_document_types,
+    "eval-fault-injection": command_eval_fault_injection,
+    "eval-explanations": command_eval_explanations,
+    "eval-failures": command_eval_failures,
+    "eval-agent": command_eval_agent,
+    "classifier-variance": command_classifier_variance,
+    "eval-injection": command_eval_injection,
+    "sweep-amount-tolerance": command_sweep_amount_tolerance,
     "generate": command_generate,
     "degrade": command_degrade,
     "run": command_run,

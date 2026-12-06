@@ -1,6 +1,6 @@
 """SHA-256 manifests for generated data, and the check that they still hold.
 
-Session 1 found the working tree's ``data/clean`` had silently drifted away
+The data and corpus found the working tree's ``data/clean`` had silently drifted away
 from the numbers committed in ``results/``. Nothing noticed, because nothing
 was looking: the corpus is gitignored, so there was no record of what it was
 supposed to be. This module is that record.
@@ -46,8 +46,8 @@ MANIFEST_COLUMNS = ("path", "sha256", "n_bytes")
 GENERATOR_SAMPLE: int | None = None
 """How many documents the generator check regenerates, or ``None`` for all.
 
-It was 5, and that is precisely how the wall-clock defect hid for three
-sessions: the probe regenerated `doc_001` to `doc_005`, so drift in documents 6
+It was 5, and that is precisely how the wall-clock defect hid for
+several development stages: the probe regenerated `doc_001` to `doc_005`, so drift in documents 6
 to 60 was invisible, and when the alarm finally went off it named five files
 and looked like a five-file problem. It was a sixty-file problem.
 

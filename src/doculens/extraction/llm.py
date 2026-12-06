@@ -62,10 +62,10 @@ UNNAMED_FIELD_LIST = (
 )
 """Field list used when the prompt deliberately withholds the key names.
 
-This exists to measure the thing PLAN.md asks about. Naming every key in the
+This exists to measure the thing docs/DESIGN_DECISIONS.md asks about. Naming every key in the
 prompt and *also* constraining the schema confounds two interventions: the
 model may be using the given names rather than obeying the schema. Withholding
-the names isolates the naming effect, which is what Session 2b actually
+the names isolates the naming effect, which is what the LLM follow-up actually
 observed when the same model returned ``total_payable`` once and
 ``Total Amount Payable`` the next time.
 """
@@ -131,7 +131,7 @@ class LLMExtractor:
             ExtractionError: If the call failed for any reason other than
                 schema validation. A validation failure is recorded as
                 ``schema_valid=False`` rather than raised, because the
-                screening comparison in PLAN.md is a count of exactly that.
+                screening comparison in docs/DESIGN_DECISIONS.md is a count of exactly that.
         """
         schema = model_for(request.doc_type, self.schema_mode)
         instruction = render_prompt(

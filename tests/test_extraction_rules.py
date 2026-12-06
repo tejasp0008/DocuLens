@@ -238,7 +238,7 @@ def test_a_free_text_field_gets_the_middle_confidence(extractor):
 
 
 def test_a_value_failing_its_pattern_is_reported_at_low_confidence(extractor):
-    """Reported, never dropped: Session 7 escalates on low confidence.
+    """Reported, never dropped: the agent workflow escalates on low confidence.
 
     Dropping it would present a garbled field as an absent one, and those
     need different handling.

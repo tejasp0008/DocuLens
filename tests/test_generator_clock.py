@@ -1,8 +1,8 @@
 """Generation must not depend on the day it runs.
 
-This is the regression test for the defect found in Session 3c: the generator
+This is the regression test for the defect found in the generator clock pin: the generator
 used Faker's relative dates, which resolve against `date.today()`, so the
-corpus -- and every CER computed from it -- changed daily. Five sessions of
+corpus -- and every CER computed from it -- changed daily. Five development stages of
 "reproducible" claims were made before anything noticed.
 
 The test freezes the system clock to two days a year apart and asserts the

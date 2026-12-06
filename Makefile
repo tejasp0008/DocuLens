@@ -18,7 +18,7 @@ PORT        ?= 8000
 CHROME      ?= /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 
 .DEFAULT_GOAL := help
-.PHONY: decide serve-mcp build-index eval-retrieval eval-extraction help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data llm-check eval-ocr eval-ocr-probe classifier clean clean-results
+.PHONY: eval-agent eval-failures classifier-variance decide serve-mcp build-index eval-retrieval eval-extraction help setup data generate degrade run ablate report paper demo test lint format all bundles corpus hash-data check-data llm-check eval-ocr eval-ocr-probe classifier clean clean-results
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -103,6 +103,15 @@ demo: ## Serve the live demo UI at http://127.0.0.1:$(PORT)
 
 decide: ## Decide a sample of test bundles from their page images (LIMIT=10)
 	$(PYTHON) -m doculens.cli decide --split test --limit $(or $(LIMIT),10)
+
+eval-agent: ## API-free end-to-end evaluation on the test split (run once for the report)
+	$(PYTHON) -m doculens.cli eval-agent
+
+eval-failures: ## Failure analysis and classifier trace for the test evaluation
+	$(PYTHON) -m doculens.cli eval-failures
+
+classifier-variance: ## Summarise the ten CNN seeds and run the enhanced-page ablation
+	$(PYTHON) -m doculens.cli classifier-variance --ablation
 
 serve-mcp: ## Serve the six tools over MCP on stdio
 	$(PYTHON) -m doculens.cli serve-mcp

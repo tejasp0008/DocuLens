@@ -1,6 +1,6 @@
 """Deciding whether retrieval actually found supporting evidence.
 
-Session 7 needs to escalate when there is no supporting rule, so something has
+The agent workflow needs to escalate when there is no supporting rule, so something has
 to answer "did this query find anything, or did it just find the nearest of 52
 clauses?" Retrieval always returns a top result; it has no notion of *nothing
 matched*.
@@ -26,7 +26,7 @@ So support is decided from the **underlying** signals instead:
     cheap, independent check.
 
 Both must hold. Thresholds were chosen on the dev split alone and the figures
-are in PLAN.md, including the part that matters: **the gate misses a third of
+are in docs/DESIGN_DECISIONS.md, including the part that matters: **the gate misses a third of
 genuinely answerable queries, and its misses concentrate in the queries that
 share least vocabulary with their clause** — the ones retrieval already finds
 hardest. It is tuned for a safety gate, where a missed support causes an
@@ -45,7 +45,7 @@ from doculens.rag.bm25 import tokenise
 logger = logging.getLogger(__name__)
 
 DEFAULT_MIN_DENSE = 0.45
-"""Cosine floor, chosen on dev. See PLAN.md for the grid."""
+"""Cosine floor, chosen on dev. See docs/DESIGN_DECISIONS.md for the grid."""
 
 DEFAULT_MIN_BM25_TERMS = 2
 """Informative query terms the top chunk must contain, chosen on dev."""
