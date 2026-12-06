@@ -117,7 +117,7 @@ bundles:
 # across all five layouts: `data.doc_types` above holds only the two v1
 # evaluates, and the bundles hold four, unbalanced, with no repair estimates.
 classifier:
-  model: baseline          # baseline | cnn
+  model: cnn               # baseline | cnn
   data:
     per_class: 24
     split: {train: 0.5, val: 0.2, test: 0.3}
@@ -137,6 +137,9 @@ classifier:
     # Share of training pages given a random degradation each epoch, drawn
     # from the same registry the evaluation uses.
     augment_share: 0.7
+    # Selected seed's weights (best validation accuracy, ties by lower validation
+    # loss; PLAN.md Session 7b/8). Training never writes here; weights are not committed.
+    weights: outputs/models/seeds/classifier_cnn_seed9.pt
 
 # -------------------------------------------------------------------- v2: rag
 # Clause retrieval. Chunking is fixed at one clause per chunk and is not

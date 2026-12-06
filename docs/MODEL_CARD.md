@@ -17,35 +17,19 @@ dataset is a figure about data that no longer exists.
 
 | rows in `results/classifier_long.csv` | trained on | evaluated on |
 | --- | --- | --- |
-| `baseline_layout` | `reference_date` 2026-11-10 | `reference_date` 2026-11-10 |
-| `cnn_resnet18` | **not recorded** (see below) | `reference_date` 2026-11-10 |
+| `baseline_layout` (seed 42) | `reference_date` 2026-11-10 | `reference_date` 2026-11-10 |
+| `cnn_resnet18`, seeds 1-10 | `reference_date` 2026-11-10; each run has a sidecar JSON (seed, epochs 12, lr, batch size, device, library versions, split counts, per-epoch validation) | `reference_date` 2026-11-10 |
 
-**CNN runs, updated 2026-12-06.** There are two measured CNN runs, and they
-disagree:
-
-| run | weights | training configuration | test accuracy | macro-F1 |
-| --- | --- | --- | --- | --- |
-| run 1 | overwritten, no longer exist | not recorded | 0.8589 | 0.8604 |
-| run 2 (current) | `outputs/models/classifier_cnn.pt`, written 2026-12-06 11:42 | not recorded | 0.7804 | 0.7769 |
-
-Run 1 was scored on the regenerated corpus too, so both rows are on the same
-test pages. Run 2 was written after the 2026-12-05 13:04 regeneration; the
-`e12-s224` in its version string is the config's, not a verified fact about
-either file. Both configurations are unrecorded, so **the two runs are not
-known to differ only by seed** -- the 7.9-point gap (0.8589 against 0.7804) is
-a lower bound on training-to-training spread for this setup, not an estimate of
-it. Training now writes a sidecar JSON (seed, epochs, learning rate, batch
-size, augmentation, device, library versions, hash-manifest digest, split
-counts, per-epoch validation accuracy and loss) and records its seed; see
-[the three-seed section](#three-seed-variance) below.
-
-**The CNN-over-baseline claim is unsupported at this test size.** The baseline
-scores 0.7286 from a single deterministic fit. Run 1 is 13.0 points above it,
-run 2 is 5.2 points above, and the runs differ from each other by more than
-that. The test set is 35 documents (the 560 page-conditions are the same 35
-pages degraded 16 ways, not 560 independent pages), so no interval around any
-of these figures excludes the others. Treat the CNN as no better than the
-baseline until the seeds below say otherwise.
+**Run history, stated plainly.** Two earlier CNN runs have no recorded
+configuration. *Run 1* scored 0.8589 accuracy / 0.8604 macro-F1; its weights were
+overwritten. *Run 2* scored 0.7804 / 0.7769. Ten seeded, recorded runs now exist:
+mean accuracy 0.8950, range 0.8429-0.9464. Run 1 lies inside that range.
+**Run 2 lies below its minimum and no recorded seed reproduces it; it is an
+unreproduced outlier, listed here and excluded from the mean.** Seeds 1-3 were
+trained first; **seeds 4-10 were added after seeing the first three results**, so
+the choice of ten was not fixed in advance. The agent's classifier is **seed 9**,
+selected on validation only (all ten seeds tie at validation accuracy 1.00, so the
+lowest validation loss decides; the test split took no part).
 
 The baseline was refitted on the pinned corpus and its numbers are identical to
 four decimal places, at every condition. That is explainable rather than
@@ -116,21 +100,61 @@ was not consulted.
 
 ## Results — test split, marker present
 
+The headline CNN figure is the **mean over ten seeds**, not any single network.
+Every figure is for **synthetic, templated layouts only**. Each row is scored on
+**560 page-conditions per marker arm** (35 documents x 16 conditions).
+
 | model | accuracy | macro-F1 | n |
 | --- | --- | --- | --- |
 | baseline | 0.7286 | 0.7522 | 560 |
-| **cnn** | **0.7804** | **0.7769** | 560 |
+| cnn (seed 9, selected) | 0.9143 | 0.9104 | 560 |
+| **cnn, mean of 10 seeds** | **0.8950** | **0.8959** | 560 per seed |
+
+Across the ten seeds: accuracy sd 0.0375, min 0.8429, max 0.9464;
+macro-F1 sd 0.0357, min 0.8523, max 0.9465.
+
+**The CNN beats the baseline beyond the seed spread on this synthetic test
+set.** The difference in accuracy is **+0.1664**, with a 95% bootstrap
+interval over the **35 test documents** of **[0.1114, 0.2166]**
+(10,000 resamples; each document's score is its accuracy over the 16 conditions,
+the CNN's averaged over the ten seeds). The lowest CNN seed (0.8429) is above the
+baseline. The 560 page-conditions are those 35 documents degraded 16 ways, so the
+interval is over documents, not pages. This is a statement about five fixed
+synthetic templates, not about document classification in general.
 
 ### Accuracy by condition
 
-| condition | baseline | cnn |
+| condition | baseline | cnn (seed 9) |
 | --- | --- | --- |
-| none | 1.000 | 0.914 |
-| blur 1 / 2 / 3 | 1.000 / 1.000 / 0.629 | 0.943 / 0.886 / 0.886 |
-| jpeg 1 / 2 / 3 | 1.000 / 1.000 / 1.000 | 0.914 / 0.914 / 0.886 |
+| none | 1.000 | 1.000 |
+| blur 1 / 2 / 3 | 1.000 / 1.000 / 0.629 | 0.971 / 0.886 / 0.800 |
+| jpeg 1 / 2 / 3 | 1.000 / 1.000 / 1.000 | 0.971 / 0.943 / 0.914 |
 | noise 1 / 2 / 3 | 1.000 / 1.000 / 0.229 | 1.000 / 1.000 / 1.000 |
-| lowlight 1 / 2 / 3 | 1.000 / 1.000 / 0.200 | 1.000 / 0.400 / 0.486 |
-| skew 1 / 2 / 3 | 0.200 / 0.200 / 0.200 | 0.457 / 0.400 / 0.400 |
+| lowlight 1 / 2 / 3 | 1.000 / 1.000 / 0.200 | 0.771 / 0.800 / 0.800 |
+| skew 1 / 2 / 3 | 0.200 / 0.200 / 0.200 | 0.914 / 1.000 / 0.857 |
+
+### Accuracy by condition across all ten seeds
+
+Single cells vary enormously between seeds, so the selected seed's column above is one draw.
+
+| condition | mean | min | max |
+| --- | --- | --- | --- |
+| blur 1 | 0.997 | 0.971 | 1.000 |
+| blur 2 | 0.986 | 0.886 | 1.000 |
+| blur 3 | 0.969 | 0.800 | 1.000 |
+| jpeg 1 | 0.997 | 0.971 | 1.000 |
+| jpeg 2 | 0.994 | 0.943 | 1.000 |
+| jpeg 3 | 0.991 | 0.914 | 1.000 |
+| lowlight 1 | 0.829 | 0.514 | 1.000 |
+| lowlight 2 | 0.637 | 0.371 | 1.000 |
+| lowlight 3 | 0.477 | 0.143 | 0.800 |
+| noise 1 | 1.000 | 1.000 | 1.000 |
+| noise 2 | 1.000 | 1.000 | 1.000 |
+| noise 3 | 1.000 | 1.000 | 1.000 |
+| none 0 | 1.000 | 1.000 | 1.000 |
+| skew 1 | 0.891 | 0.686 | 1.000 |
+| skew 2 | 0.811 | 0.400 | 1.000 |
+| skew 3 | 0.740 | 0.343 | 1.000 |
 
 The headline averages hide two different failure shapes, which is exactly why
 this table is here:
@@ -140,10 +164,10 @@ this table is here:
   profiles, and rotating the page shears every one of them. It also collapses
   at the highest noise and lowlight, where its fixed ink threshold of 128 stops
   separating ink from paper.
-- **The CNN of unrecorded provenance is untroubled only by noise** (1.000) and
-  is below 1.000 even on clean pages (0.914). It degrades on lowlight 2-3
-  (0.400, 0.486) and skew (0.400-0.457). It is weakest on `claim_form` (0.482)
-  and `pan_card` (0.688) and perfect on `invoice` and `driving_licence`.
+- **The CNN is untroubled by noise, and weakest on low light and skew.** Across seeds
+  noise is 1.000 at every severity; skew 3 ranges from 0.343 to 1.000
+  and lowlight 3 from 0.143 to 0.800. Both are in its augmentation, so this is not an
+  unseen-distortion failure; 60 training pages is simply not many.
 
 ### SPECIMEN marker ablation
 
@@ -160,19 +184,31 @@ conditions.
 | baseline | all classes | 0.7286 | 0.6893 | **+0.0393** |
 | baseline | identity layouts only | 0.8214 | 0.7232 | **+0.0982** |
 | baseline | other layouts | 0.6667 | 0.6667 | 0.0000 |
-| cnn | all classes | 0.7804 | 0.7804 | 0.0000 |
-| cnn | identity layouts only | 0.8438 | 0.8438 | 0.0000 |
-| cnn | other layouts | 0.7381 | 0.7381 | 0.0000 |
+| cnn | all classes | 0.9143 | 0.9286 | **-0.0143** |
+| cnn | identity layouts only | 0.7902 | 0.8259 | **-0.0357** |
+| cnn | other layouts | 0.9970 | 0.9970 | 0.0000 |
 
 **Both numbers are reported, and the higher one is not the headline on its
 own.** Reading them:
 
-- The shortcut is **real but small for the baseline**: removing the marker costs
-  it 9.8 points on the two classes that carry it. The current CNN file shows a
-  gap of 0.0000 in every scope (its predictions change on 1.8% of pages when the
-  marker is masked, with no net accuracy change). Given its unrecorded
-  provenance, that is a measurement of this file, not a claim that ResNet-18 is
-  marker-independent. Run 1's +0.0580 gap does not carry over to run 2.
+- **Marker dependence varies by run, so the table above (seed 9) is one draw.**
+  On the identity layouts the gap ranges from -0.058 to +0.250 across the
+  ten seeds, with a mean of +0.038: 6 seeds positive and
+  4 negative. Seed 8 (+0.250) clearly relies on the marker.
+  The baseline's gap is +0.0982. Neither "no dependence" nor "small" is supported.
+
+| seed | identity-layout gap (present - masked) |
+| --- | --- |
+| 1 | +0.0446 |
+| 2 | -0.0580 |
+| 3 | +0.0580 |
+| 4 | +0.0402 |
+| 5 | -0.0134 |
+| 6 | -0.0536 |
+| 7 | +0.0357 |
+| 8 | +0.2500 |
+| 9 | -0.0357 |
+| 10 | +0.1161 |
 - **The gap on non-identity layouts is exactly 0.000 for both models — and it
   is 0.000 for a stronger reason than "the model is robust".** On
   `claim_form`, `invoice` and `repair_estimate` the marker band falls on blank
@@ -199,27 +235,44 @@ own.** Reading them:
   conditions should not be over-read.
 - **Degradations are applied one at a time**, while a real photograph is
   blurred *and* skewed *and* unevenly lit at once.
-- **One seed.** Both models are seeded and reproducible, but variance across
-  seeds had not been measured, and the two unrecorded CNN runs already differ
-  by 7.9 points, so "the CNN beats the baseline" is not supported.
+- **Seeds vary a lot.** Ten recorded seeds span 0.8429-0.9464 test accuracy; single
+  cells span much more (see the per-seed ranges above). The augmentation draw is
+  seeded on (epoch, document), **not** on `--seed`, so seeds vary initialisation and
+  batch order only, and the true training-to-training spread is probably wider.
+- **Validation is 25 clean pages.** It cannot see the skew and low-light weaknesses,
+  and all ten seeds tie at 1.00 on it, so selection falls to validation loss and is
+  close to arbitrary with respect to test behaviour (seed 9 is not the best test seed).
+- **Training uses 60 pages.**
 - **The baseline's skew collapse is a feature-design artefact**, not a finding
   about layout statistics in general; deskewing first (the v1 DIP pipeline
   already does) would likely remove it. It was not combined with the pipeline
   here because that is a different experiment.
 
-## Three-seed variance
+## Ten-seed variance
 
-Selection rule, fixed before any seed was trained (PLAN.md Session 7b): the
-agent's classifier is the seed with the best **validation** accuracy, ties
-broken by lower validation loss. The test split is read only to report the
-mean, minimum and maximum over seeds.
+Selection rule, fixed before any seed was trained (PLAN.md Session 7b): the agent's
+classifier is the seed with the best **validation** accuracy, ties broken by lower
+validation loss. The test split is read only to report mean, minimum and maximum.
+All ten seeds tie at validation accuracy 1.00; **seed 9** has the lowest validation
+loss (0.5378). Seeds 4-10 were added after seeing seeds 1-3. Validation columns come
+from each run's sidecar JSON (not committed with the weights); the test columns are
+tied to `results/classifier_long.csv` by `tests/test_model_card.py`.
 
-PENDING: seeds 1-3 have not been trained yet. Run the commands in PLAN.md
-Session 7b, then replace this paragraph with the table below, which
-`tests/test_model_card.py` ties to `results/classifier_long.csv`.
+| seed | val accuracy | val loss | test accuracy | test macro-F1 |
+| --- | --- | --- | --- | --- |
+| 1 | 1.00 | 0.5775 | 0.8804 | 0.8813 |
+| 2 | 1.00 | 0.6315 | 0.9268 | 0.9267 |
+| 3 | 1.00 | 0.6223 | 0.9000 | 0.9002 |
+| 4 | 1.00 | 0.6337 | 0.9446 | 0.9451 |
+| 5 | 1.00 | 0.6686 | 0.8429 | 0.8525 |
+| 6 | 1.00 | 0.7365 | 0.9464 | 0.9465 |
+| 7 | 1.00 | 0.8220 | 0.8518 | 0.8523 |
+| 8 | 1.00 | 0.9600 | 0.8607 | 0.8626 |
+| 9 | 1.00 | 0.5378 | 0.9143 | 0.9104 |
+| 10 | 1.00 | 0.7273 | 0.8821 | 0.8815 |
 
-| seed | test accuracy | macro-F1 |
-| --- | --- | --- |
+Mean test accuracy **0.8950** (sd 0.0375, min 0.8429, max 0.9464); mean macro-F1 **0.8959**
+(sd 0.0357, min 0.8523, max 0.9465), n = 10 seeds.
 
 ## Intended and unintended use
 

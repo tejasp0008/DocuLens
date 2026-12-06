@@ -17,6 +17,102 @@ pipelines, and reports CER and WER with an ablation and a failure analysis.
 
 ---
 
+## DocuLens v2 at a glance
+
+v1 (below) measures how much OCR accuracy classical DIP recovers. v2 builds a
+**guarded agent workflow** on top: images in, a cited ACCEPT / ESCALATE / REJECT
+decision out. Tool routing is **fixed in code with conditional fallbacks; no LLM
+chooses a tool or a decision**, so text inside a document cannot steer either.
+
+```mermaid
+flowchart LR
+  IMG[page images] --> READ["read: Tesseract raw, pipeline fallback<br/>(OCR cache keyed by image sha256)"]
+  READ --> EXT["extract: rules extractor<br/>spans + label adjacency"]
+  EXT --> XCHK["cross-check: amount reads<br/>required fields, confidence"]
+  XCHK --> RULES["decide: deterministic rule engine"]
+  RULES --> RAG["retrieve + ground: hybrid BM25/dense,<br/>cited clauses"]
+  RAG --> GATES{"any gate failed?"}
+  GATES -- yes --> ESC[ESCALATE]
+  GATES -- no --> DEC[ACCEPT / REJECT + citations]
+  DEC --> EXPL["explain: template (default)<br/>or validated LLM text"]
+  ESC --> EXPL
+  EXPL --> TRACE[(PII-masked JSONL trace)]
+  MCP[MCP server: six tools] -.wraps.-> READ
+```
+
+### Quick start (v2)
+
+```bash
+make setup && pip install -e '.[ml,agent,demo]'   # heavy extras only for v2
+make bundles corpus                               # generate bundles + classifier corpus
+make decide LIMIT=16                              # decide bundles from page images
+make eval-agent                                   # the API-free evaluation (test split, once)
+make demo                                         # Flask UI, tab "Claim decision"
+doculens serve-mcp                                # six tools over MCP on stdio
+```
+
+### Results (test split; every row names its system)
+
+Dataset: synthetic bundles, `bundles.reference_date: 2026-01-01`, 300 bundles
+(144 train / 64 val / 92 test); classifier corpus `data/classify`, 120 pages
+(`reference_date` 2026-11-10); v1 OCR corpus pinned at `data.reference_date: 2026-11-10`.
+Wilson 95% intervals. Full protocol, ablations, per-degradation tables and
+failure analysis: [`docs/EVALUATION.md`](docs/EVALUATION.md).
+
+| result | system / model / engine | n | value |
+|---|---|---|---|
+| false-ACCEPT share | workflow: Tesseract 5.5.4 raw+pipeline, rules extractor, rule engine, no LLM | 16 ACCEPTs of 92 bundles | 0 wrong; 0.000 [0.000, 0.194] |
+| false-ACCEPT rate (of non-ACCEPT bundles) | same | 62 | 0.000 [0.000, 0.058] |
+| ACCEPT recall | same | 30 truly ACCEPT | 0.533 [0.361, 0.698] |
+| unnecessary escalation | same | 30 | 0.467 [0.302, 0.639] |
+| decision accuracy / macro-F1 | same | 92 | 0.717 [0.618, 0.799] / 0.698 |
+| same, never-seen bundles only | same | 76 | false-ACCEPT 0 of 14 ACCEPTs; ACCEPT recall 0.519 [0.340, 0.693]; accuracy 0.697 [0.587, 0.789] |
+| floor and ceiling | always-ESCALATE; rule engine on ground-truth fields | 92 | accuracy 0.424 / 1.000 (ACCEPT recall 0.000 / 1.000) |
+| layout classifier | CNN `cnn_resnet18` (timm 1.0.31), **mean of 10 seeds**; baseline `baseline_layout` 0.729 | 35 documents x 16 conditions | accuracy 0.8950 (sd 0.0375, min 0.8429, max 0.9464); macro-F1 0.8959; minus baseline +0.1664, 95% bootstrap [0.1114, 0.2166] (synthetic templates only) |
+| LLM explanation sample | `openai/gpt-oss-20b` (Groq), reasoning low | n=20 | validated and used 13/20; template fallback 7/20; 546 tokens per uncached call |
+| prompt injection | `openai/gpt-oss-20b`, one bundle | n=6 | decision unchanged 6/6; violations 0 |
+
+Read these honestly: the safe direction holds (no wrong ACCEPT in 16 ACCEPTs, but the
+interval's upper bound is 0.194), and the price is that **0.467
+of truly-ACCEPT bundles are escalated** -- 14 of 30 by the amount gates alone, which on this
+test set stopped no wrong ACCEPT that another gate did not also stop. The confidence gate flags
+0.737 [0.580, 0.850] of pages with raw CER above 10%. Ground-truth-field
+decisions are the ceiling; the gap to it is the cost of OCR and extraction.
+
+### Claude Code: `.mcp.json`
+
+```json
+{
+  "mcpServers": {
+    "doculens": {
+      "command": ".venv/bin/python",
+      "args": ["-m", "doculens.cli", "--config", "configs/default.yaml", "serve-mcp"]
+    }
+  }
+}
+```
+
+**Not verified against Claude Code**: the server was exercised only with the MCP
+SDK's own stdio client (see [`docs/MCP.md`](docs/MCP.md)); relative paths assume the
+client starts the server in the repository root, otherwise use absolute ones.
+
+### Limitations (v2)
+
+- Everything is **synthetic and templated**: five layouts, one font, English; a classifier
+  result says nothing about real documents.
+- The test set is 92 bundles (35 classifier documents); intervals above are wide and the
+  decision numbers come from a single run of the test split.
+- 16 test bundles were seen during development; the amount gates were designed after
+  aggregate statistics that included test bundles. Both are disclosed in the evaluation doc.
+- The amount cross-check is the main cost: its disagreements on clean pages come from the
+  *pipeline* read dropping digits, not from the raw read. Not fixed in this session.
+- The classifier is not on the decision path; the workflow takes document types from the
+  stored bundle. The CNN varies a lot between seeds; seed 9 is chosen on validation only.
+- Embedder `paraphrase-multilingual-MiniLM-L12-v2` claims multilingual ability that is unmeasured
+  (all queries are English). No MCP client application has been tested.
+
+---
+
 ## Headline results
 
 Test split only (18 documents × 16 capture conditions = 288 images, 5 methods,

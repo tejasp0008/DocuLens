@@ -1613,6 +1613,49 @@ Then fill the card's three-seed table (seed, test accuracy, macro-F1) from
 
 ---
 
+## Sessions 8 and 9 (lite) — evaluation, classifier selection, demo, README
+
+Numbers are in `docs/EVALUATION.md` (generated from `results/`, guarded by
+`tests/test_evaluation.py`); not repeated here.
+
+- **Classifier (Step 0).** Seeds 1-10 trained and evaluated (**seeds 4-10 were
+  added after seeing seeds 1-3**; disclosed in the card). All ten tie at
+  validation accuracy 1.00, so the rule picks by lower validation loss:
+  **seed 9** (0.5378). Config `classifier.cnn.weights` points at it and
+  `classifier.model` is now `cnn`; training still never writes there; weights
+  are not committed. Headline is the **ten-seed mean**; run 2 (0.7804) is an
+  unreproduced outlier, excluded; run 1 (0.8589) is inside the range. Card
+  rewritten: document-bootstrap interval vs baseline, per-condition mean/min/max,
+  per-seed marker gaps (-0.058 to +0.250, six positive, four negative), limits.
+  `classifier-variance --ablation`: CLAHE+deskew pages, all ten seeds; skew
+  improves (mean change exceeds the raw seed sd at levels 1 and 3, ranges still
+  overlap), low light does not, noise 3 gets worse. Nothing was selected by it.
+- **Session 8.** `eval-agent` ran once on the 92 test bundles (no API); the same
+  table on the 76 unseen. Findings worth acting on later: (1) the amount gates
+  escalate 14 of 30 truly-ACCEPT bundles and, alone, stopped no wrong ACCEPT on
+  this set (the required-fields gate also stops the two lowlight cases); (2) on
+  clean pages the amount disagreements come from the *pipeline* read dropping
+  digits while the raw read is correct. Not fixed (out of scope this session).
+  Raw-only equals raw+fallback on this test set; pipeline-only ESCALATEs
+  everything. The LLM section (n=20 explanations, n=6 injection) is separate and
+  labelled; every ACCEPT explanation fell back to the template (cause not
+  inspected). Tokens: 6,340 of the day's 60,000 cap for injection plus 7,650 for
+  the explanation sample (13,990 total).
+- **Debugging discipline.** Only val/train bundles were used to debug; the test
+  split was run once for the report. Test bundles seen: the 16 listed under
+  Session 7 (finish); the failure analysis re-read cases 004, 049, 170, 177
+  (test) after the one test run, for reporting only.
+- **Session 9 lite.** Flask demo extended in place: tab "Claim decision"
+  (`/api/bundles`, `/api/decide/<id>`): page image, both OCR reads with
+  confidence and which was used, extracted fields with spans, retrieved rules
+  with scores, decision with citations and gates, masked trace. README: v2
+  overview, mermaid architecture, quick start, labelled results, limitations,
+  `.mcp.json` (not run against Claude Code), dataset versions. `paper/paper.html`
+  untouched.
+- **Not done:** `make all` v1 reproduction not re-run; LLM-extractor workflow on
+  test; a Flask-endpoint unit test (checked by hand with the test client and a
+  live server); the classifier is not used on the decision path.
+
 ## Decisions and notes
 
 Later sessions append here. Record defaults chosen without asking, and why.

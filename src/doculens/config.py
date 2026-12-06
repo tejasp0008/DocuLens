@@ -261,6 +261,7 @@ class CNNClassifierConfig:
     lr: float
     device: str
     augment_share: float
+    weights: str = ""
 
 
 @dataclass(frozen=True)
@@ -966,6 +967,7 @@ def _build_config(raw: Mapping[str, Any], root: Path, source: Path) -> Config:
             lr=float(cls_cnn.get("lr", 3e-4)),
             device=str(cls_cnn.get("device", "auto")),
             augment_share=float(cls_cnn.get("augment_share", 0.7)),
+            weights=str(cls_cnn.get("weights", "")),
         ),
     )
 

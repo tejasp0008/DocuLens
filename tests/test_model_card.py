@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -49,9 +50,9 @@ def results() -> pd.DataFrame:
         pytest.skip("results/classifier_long.csv is absent; run `make classifier`")
     frame = pd.read_csv(CLASSIFIER_LONG, dtype={"seed": str})
     if "seed" in frame.columns:
-        # The card's main tables describe the baseline and CNN run 2; the numbered
-        # seeds belong to the three-seed table, tested separately below.
-        frame = frame[frame["seed"].isin(["42", "unrecorded"])]
+        # The card's main tables describe the baseline and the selected CNN seed (9);
+        # the ten-seed statistics are tested separately below.
+        frame = frame[frame["seed"].isin(["42", "9"])]
     required = {"model", "marker", "correct", "true_type", "degradation", "level"}
     missing = required - set(frame.columns)
     assert not missing, f"results file is missing {sorted(missing)}"
@@ -116,7 +117,7 @@ def _row(card: str, pattern: str) -> list[str]:
 def test_the_headline_accuracy_and_macro_f1_match_the_results(card, results, card_name):
     model = CARD_NAME_TO_MODEL[card_name]
     section = _section(card, "## Results — test split, marker present")
-    cells = _row(section, rf"^\|\s*\*{{0,2}}{card_name}\*{{0,2}}\s*\|.*$")
+    cells = _row(section, rf"^\|\s*\*{{0,2}}{card_name}(?: \(seed 9, selected\))?\*{{0,2}}\s*\|.*$")
     quoted_accuracy, quoted_f1 = float(cells[2]), float(cells[3])
     assert quoted_accuracy == pytest.approx(_accuracy(results, model, "present"), abs=TOLERANCE), (
         f"{card_name}: card says accuracy {quoted_accuracy}"
@@ -255,9 +256,11 @@ def test_the_card_names_the_dataset_its_numbers_belong_to(card):
 
 def test_the_card_discloses_the_cnn_provenance_debt(card):
     """Until the CNN is refitted, the card must say so where the numbers are."""
-    assert "not recorded" in card
-    assert "run 1" in card and "0.8589" in card and "overwritten" in card
-    assert "unsupported at this test size" in card
+    flat = " ".join(card.split())
+    assert "no recorded configuration" in flat
+    assert "0.8589" in flat and "overwritten" in flat and "0.7804" in flat
+    assert "unreproduced outlier" in flat and "added after seeing the first three" in flat
+    assert "seed 9" in flat and "validation only" in flat
 
 
 def test_the_card_keeps_its_synthetic_templated_qualifier(card):
@@ -273,27 +276,85 @@ def test_the_card_keeps_its_synthetic_templated_qualifier(card):
     assert "no number here is evidence about real document classification" in flat
 
 
-# ------------------------------------------------------------ three-seed table
+# ------------------------------------------------------------- ten-seed section
+
+SEEDS = [str(i) for i in range(1, 11)]
 
 
-def test_the_three_seed_table_matches_the_results_and_the_card_states_its_rule(card):
-    """Each seed's row is tied to the results file; empty is allowed until trained."""
-    assert "validation** accuracy, ties" in card and "lower validation loss" in card
+def _ten_seed(results_path: Path = CLASSIFIER_LONG) -> pd.DataFrame:
+    frame = pd.read_csv(results_path, dtype={"seed": str})
+    return frame[(frame["model"] == "cnn_resnet18") & frame["seed"].isin(SEEDS)]
+
+
+def test_the_ten_seed_table_matches_the_results(card):
     if not CLASSIFIER_LONG.is_file():
         pytest.skip("results/classifier_long.csv is absent")
-    frame = pd.read_csv(CLASSIFIER_LONG, dtype={"seed": str})
-    section = _section(card, "## Three-seed variance")
-    rows = re.findall(r"^\|\s*(\d+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|", section, re.MULTILINE)
-    if not rows:
-        assert "PENDING" in section, "no seed rows and no PENDING marker"
-        return
-    cnn = frame[(frame["model"] == "cnn_resnet18") & (frame["seed"] != "unrecorded")]
+    cnn = _ten_seed()
+    assert sorted(cnn["seed"].unique(), key=int) == SEEDS, "results lack one of the ten seeds"
+    section = _section(card, "## Ten-seed variance")
+    rows = re.findall(
+        r"^\|\s*(\d+)\s*\|\s*[\d.]+\s*\|\s*[\d.]+\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|",
+        section,
+        re.MULTILINE,
+    )
+    assert [r[0] for r in rows] == SEEDS
+    accs = []
     for seed, accuracy, macro in rows:
         run = cnn[cnn["seed"] == seed]
-        assert not run.empty, f"card lists seed {seed} but the results file has none"
-        assert float(accuracy) == pytest.approx(
-            _accuracy(run, "cnn_resnet18", "present"), abs=TOLERANCE
-        )
+        actual = _accuracy(run, "cnn_resnet18", "present")
+        accs.append(actual)
+        assert float(accuracy) == pytest.approx(actual, abs=TOLERANCE), seed
         assert float(macro) == pytest.approx(
             _macro_f1(run, "cnn_resnet18", "present"), abs=TOLERANCE
         )
+    mean, sd = float(np.mean(accs)), float(np.std(accs, ddof=1))
+    for quoted in (f"{mean:.4f}", f"sd {sd:.4f}", f"min {min(accs):.4f}", f"max {max(accs):.4f}"):
+        assert quoted in card, f"the card does not state {quoted}"
+
+
+def test_the_selection_rule_and_headline_are_stated(card):
+    assert "validation** accuracy, ties" in card and "lower\nvalidation loss" in card
+    assert "**cnn, mean of 10 seeds**" in card and "outlier" in card
+
+
+def test_marker_gap_statements_match_the_results(card):
+    if not CLASSIFIER_LONG.is_file():
+        pytest.skip("results/classifier_long.csv is absent")
+    cnn = _ten_seed()
+    ident = cnn[cnn["true_type"].isin(IDENTITY_LAYOUTS)]
+    acc = ident.groupby(["seed", "marker"])["correct"].mean().unstack()
+    gap = acc["present"] - acc["masked"]
+    section = _section(card, "### SPECIMEN marker ablation")
+    assert f"{int((gap > 0).sum())} seeds positive" in section
+    assert f"{int((gap < 0).sum())} negative" in section
+    assert f"{gap.min():+.3f}" in section and f"{gap.max():+.3f}" in section
+    for seed, value in gap.items():
+        assert f"| {seed} | {value:+.4f} |" in section, seed
+    assert "real but small" not in card and "no dependence" not in card.lower().replace(
+        'neither "no dependence"', ""
+    )
+
+
+def test_the_per_condition_range_table_matches_the_results(card):
+    if not CLASSIFIER_LONG.is_file():
+        pytest.skip("results/classifier_long.csv is absent")
+    cnn = _ten_seed()
+    cnn = cnn[cnn["marker"] == "present"]
+    by = cnn.groupby(["seed", "degradation", "level"])["correct"].mean().reset_index()
+    stats = by.groupby(["degradation", "level"])["correct"].agg(["mean", "min", "max"])
+    section = _section(card, "### Accuracy by condition across all ten seeds")
+    for (degradation, level), row in stats.iterrows():
+        expected = (
+            f"| {degradation} {level} | {row['mean']:.3f} | {row['min']:.3f} | {row['max']:.3f} |"
+        )
+        assert expected in section, expected
+
+
+def test_the_bootstrap_interval_matches_the_derived_results(card):
+    path = PROJECT_ROOT / "results" / "classifier_variance_bootstrap.csv"
+    if not path.is_file():
+        pytest.skip("run `doculens classifier-variance`")
+    b = pd.read_csv(path).iloc[0]
+    for quoted in (f"{b['difference']:+.4f}", f"[{b['diff_ci_low']:.4f}, {b['diff_ci_high']:.4f}]"):
+        assert quoted in card, quoted
+    assert "synthetic, templated layouts only" in card

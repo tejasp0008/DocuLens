@@ -307,8 +307,11 @@ def test_classify_document_carries_the_synthetic_caveat(tools):
 
 
 def test_classify_without_a_trained_model_says_what_to_run(tools, tmp_path, config, tiny_page):
+    no_weights = dataclasses.replace(config.classifier.cnn, weights="")
     relocated = dataclasses.replace(
-        config, paths=dataclasses.replace(config.paths, outputs_dir=tmp_path)
+        config,
+        paths=dataclasses.replace(config.paths, outputs_dir=tmp_path),
+        classifier=dataclasses.replace(config.classifier, cnn=no_weights),
     )
     result = DocuLensTools(relocated).call_tool(
         "classify_document", {"image": {"data_base64": _png_b64(tiny_page)}}

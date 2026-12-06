@@ -362,6 +362,121 @@ def _describe(pipeline: Any, index: int) -> str:
     return ", ".join(f"{k}={v}" for k, v in params.items() if k != "foreground_is_dark")
 
 
+_agent: Any = None
+
+
+def _workflow() -> Any:
+    """Build the guarded workflow once (loads the retrieval model on first use)."""
+    global _agent
+    if _agent is None:
+        from doculens.agent import IntakeAgent
+
+        _agent = IntakeAgent(_state().config)
+    return _agent
+
+
+@app.get("/api/bundles")
+def bundles() -> Any:
+    """List the claim bundles the decision tab can run."""
+    frame = pd.read_csv(_state().config.paths.manifest_bundles)
+    return jsonify(
+        [
+            {"bundle_id": r.bundle_id, "split": r.split, "expected": r.expected_decision}
+            for r in frame.itertuples(index=False)
+        ]
+    )
+
+
+@app.get("/api/decide/<bundle_id>")
+def decide(bundle_id: str) -> Any:
+    """Run the guarded workflow on one stored bundle and return everything it did.
+
+    The response carries, per document, the page image, both OCR reads with
+    their confidence and which one the workflow used, the extracted fields with
+    spans, and for the bundle the retrieved rules with scores, the decision
+    with its citations and gates, and the masked trace.
+    """
+    from doculens.data.bundles import claim_number_history, load_bundle
+
+    if not bundle_id.replace("_", "").isalnum():
+        return jsonify({"error": "bad bundle id"}), 400
+    agent = _workflow()
+    config = _state().config
+    directory = config.paths.bundles_dir / bundle_id
+    if not directory.is_dir():
+        return jsonify({"error": f"no bundle {bundle_id}"}), 404
+    manifest = pd.read_csv(config.paths.manifest_bundles)
+    result = agent.decide(bundle_id, claim_number_history(manifest, bundle_id))
+    stored = load_bundle(directory).bundle
+    documents = []
+    for doc in stored.documents:
+        path = config.paths.root / (doc.image_path or "")
+        ident = (doc.doc_id, doc.degradation, int(doc.level))
+        reads = {
+            mode: agent.cache.get(path, config.ocr.engine, mode, ident)
+            for mode in ("raw", "pipeline_full")
+        }
+        used = result.ocr.get(doc.doc_id, "")
+        primary = reads["pipeline_full"] if used.startswith("pipeline") else reads["raw"]
+        fields = agent.tools.call_tool(
+            "extract_fields",
+            {
+                "doc_type": doc.kind.value,
+                "text": (primary or {}).get("text", ""),
+                "doc_id": doc.doc_id,
+            },
+        )
+        documents.append(
+            {
+                "doc_id": doc.doc_id,
+                "kind": doc.kind.value,
+                "image": encode_png(cv2.imread(str(path))) if path.is_file() else None,
+                "used": used,
+                "reads": {
+                    m: {
+                        "text": r["text"],
+                        "confidence": r["mean_confidence"],
+                        "engine": r["engine"],
+                    }
+                    for m, r in reads.items()
+                    if r
+                },
+                "fields": [f for f in fields.get("fields", ()) if f["value"]],
+            }
+        )
+    rules = []
+    for hit in result.hits or ({"message": "documents required to support a claim"},):
+        found = agent.tools.call_tool("search_policy_rules", {"query": hit["message"], "top_k": 3})
+        rules.append(
+            {
+                "query": hit["message"],
+                "supported": found.get("supported"),
+                "clauses": [
+                    {k: c[k] for k in ("clause_id", "score")} for c in found.get("clauses", ())
+                ],
+            }
+        )
+    return jsonify(
+        {
+            "bundle_id": bundle_id,
+            "decision": result.decision,
+            "rule_decision": result.rule_decision,
+            "rule_ids": list(result.rule_ids),
+            "cited_rule_ids": list(result.cited_rule_ids),
+            "gates": [g.model_dump() for g in result.gates],
+            "escalated_by": list(result.escalated_by),
+            "explanation": result.explanation.model_dump(),
+            "documents": documents,
+            "retrieval": rules,
+            "trace": list(result.events),
+            "engine": (
+                f"{config.ocr.engine} (raw + pipeline_full), rules extractor, "
+                f"retriever {config.rag.retriever}"
+            ),
+        }
+    )
+
+
 def main() -> int:
     """Parse arguments, check prerequisites and start the server.
 

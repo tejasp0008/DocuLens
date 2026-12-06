@@ -185,6 +185,24 @@ def build_parser() -> argparse.ArgumentParser:
     inj.add_argument("--base", required=True, help="a val/train bundle with a non-ACCEPT decision")
     inj.add_argument("--model", default="openai/gpt-oss-20b", help="live model on Groq")
     inj.add_argument("--live", action="store_true", help="really call the configured LLM")
+    var = subparsers.add_parser(
+        "classifier-variance", help="summarise the ten CNN seeds and run the enhanced-page ablation"
+    )
+    var.add_argument("--ablation", action="store_true", help="also classify DIP-enhanced pages")
+    ev_agent = subparsers.add_parser(
+        "eval-agent", help="run the API-free end-to-end evaluation on the test split, once"
+    )
+    ev_agent.add_argument("--split", default="test", help="test for the report; val to smoke-test")
+    ev_agent.add_argument("--limit", type=int, default=None, help="smoke tests only")
+    subparsers.add_parser(
+        "eval-failures", help="failure analysis and classifier trace for the test evaluation"
+    )
+    expl = subparsers.add_parser(
+        "eval-explanations", help="LLM explanation sample over 20 stratified test bundles"
+    )
+    expl.add_argument("--live", action="store_true", help="really call the LLM")
+    expl.add_argument("--n", type=int, default=20)
+    expl.add_argument("--model", default="openai/gpt-oss-20b")
     sweep = subparsers.add_parser(
         "sweep-amount-tolerance", help="choose the amount tolerance on val transcripts (no OCR)"
     )
@@ -2025,7 +2043,150 @@ def command_sweep_amount_tolerance(config: Config, args: argparse.Namespace) -> 
     return EXIT_OK
 
 
+def command_classifier_variance(config: Config, args: argparse.Namespace) -> int:
+    """Summarise the CNN seeds; optionally run the raw-versus-enhanced ablation.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval import classifier_variance as cv
+
+    out = config.paths.results_dir
+    runs = cv.load_runs(config)
+    seeds_dir = config.paths.models_dir / "seeds"
+    chosen, validation = cv.select_seed(seeds_dir)
+    seeds = cv.per_seed(runs)
+    seeds.merge(validation, on="seed").to_csv(out / "classifier_variance_seeds.csv", index=False)
+    cv.spread(seeds).to_csv(out / "classifier_variance_summary.csv", index=False)
+    cv.per_condition(runs).to_csv(out / "classifier_variance_conditions.csv", index=False)
+    cv.marker_gap_identity(runs).to_csv(out / "classifier_variance_marker.csv", index=False)
+    pd.DataFrame([cv.bootstrap_difference(runs)]).to_csv(
+        out / "classifier_variance_bootstrap.csv", index=False
+    )
+    cv.confusion(runs, chosen).to_csv(out / "classifier_variance_confusion_selected.csv")
+    print(f"selected seed (validation only): {chosen}")
+    print(cv.spread(seeds).round(4).to_string(index=False))
+    if args.ablation:
+        cache = config.paths.outputs_dir / "classifier_enhanced"
+        print(f"enhanced pages newly cached: {cv.cache_enhanced(config, cache)}")
+        enhanced = cv.evaluate_enhanced(config, seeds_dir, cache)
+        enhanced.to_csv(out / "classifier_enhanced_long.csv", index=False)
+        table = cv.ablation_table(runs, enhanced)
+        table.to_csv(out / "classifier_variance_ablation.csv", index=False)
+        print(table.round(3).to_string(index=False))
+    return EXIT_OK
+
+
+def command_eval_agent(config: Config, args: argparse.Namespace) -> int:
+    """Run the Session 8 evaluation (no API) and write its tables.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments (unused).
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.agent_eval import evaluate_all
+
+    tables = evaluate_all(config, args.split, args.limit)
+    for name, table in tables.items():
+        suffix = "" if args.split == "test" else f"_{args.split}"
+        table.to_csv(config.paths.results_dir / f"agent_eval_{name}{suffix}.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_columns", 30)
+    for name in ("headline", "ablations", "amount_gate_cost", "rag_recall", "ocr_gate", "coverage"):
+        print(f"\n== {name}")
+        print(tables[name].round(4).to_string(index=False))
+    return EXIT_OK
+
+
+def command_eval_failures(config: Config, args: argparse.Namespace) -> int:
+    """Write the failure-analysis cases and the page-level classifier trace.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments (unused).
+
+    Returns:
+        Process exit code.
+    """
+    from doculens.eval.agent_extras import failure_report
+
+    del args
+    decisions = pd.read_csv(config.paths.results_dir / "agent_eval_decisions.csv")
+    cases, pages = failure_report(config, decisions)
+    cases.to_csv(config.paths.results_dir / "agent_eval_failures.csv", index=False)
+    pages.to_csv(config.paths.results_dir / "agent_eval_classifier_pages.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_colwidth", 400)
+    print(cases.to_string(index=False))
+    wrong = decisions[decisions["decision"] != decisions["expected"]]["bundle_id"]
+    bad = set(pages[pages["true"] != pages["predicted"]]["bundle_id"])
+    print(
+        f"\nclassifier page accuracy: {(pages['true'] == pages['predicted']).mean():.4f} "
+        f"({len(pages)} pages, {config.classifier.model}, {pages['model'].iloc[0]})"
+    )
+    print(
+        f"wrong/escalated decisions: {len(wrong)}; with >=1 misclassified page: "
+        f"{int(wrong.isin(bad).sum())}; bundles with a misclassified page overall: {len(bad)}"
+    )
+    return EXIT_OK
+
+
+def command_eval_explanations(config: Config, args: argparse.Namespace) -> int:
+    """Run the live explanation sample, kept separate from the headline tables.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    import dataclasses
+
+    from doculens.eval.agent_extras import explanation_sample, stratified_sample
+
+    if not args.live:
+        print("error: pass --live to spend tokens", file=sys.stderr)
+        return EXIT_USAGE
+    config = dataclasses.replace(
+        config,
+        llm=dataclasses.replace(
+            config.llm,
+            provider="openai_compatible",
+            model=args.model,
+            base_url="https://api.groq.com/openai/v1",
+            api_key_env="GROQ_API_KEY",
+            require_key=True,
+            structured_mode="json_schema",
+            reasoning_effort="low",
+            max_tokens=700,
+            cache_enabled=True,
+        ),
+    )
+    decisions = pd.read_csv(config.paths.results_dir / "agent_eval_decisions.csv")
+    chosen = stratified_sample(decisions, args.n)
+
+    def show(measured, projected, planned):
+        print(f"  measured {measured} tokens on 2 calls; projected {projected} for {planned}")
+
+    frame = explanation_sample(config, chosen, on_projection=show)
+    frame.to_csv(config.paths.results_dir / "agent_eval_explanations.csv", index=False)
+    print(frame.groupby(["decision", "explanation_source"]).size().to_string())
+    mean_tokens, model = frame["tokens"].mean(), frame["model"].iloc[0]
+    print(f"  n={len(frame)}  tokens/call mean {mean_tokens:.0f}  model {model}")
+    return EXIT_OK
+
+
 _COMMANDS = {
+    "eval-explanations": command_eval_explanations,
+    "eval-failures": command_eval_failures,
+    "eval-agent": command_eval_agent,
+    "classifier-variance": command_classifier_variance,
     "eval-injection": command_eval_injection,
     "sweep-amount-tolerance": command_sweep_amount_tolerance,
     "generate": command_generate,

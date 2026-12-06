@@ -105,6 +105,9 @@ class AgentDecision(BaseModel):
         bundle_id: Bundle decided.
         decision: ``ACCEPT``, ``ESCALATE`` or ``REJECT``.
         rule_ids: Rules that determined the rule engine's verdict.
+        rule_decision: The rule engine's verdict *before* any safety gate, so a
+            gate ablation can be computed exactly from a stored decision.
+        retrieved: Clause ids the retriever returned for this decision's queries.
         cited_rule_ids: Clause ids the decision cites, all of which must be in
             the retrieved set.
         evidence: Located, label-checked spans the decision relied on.
@@ -114,6 +117,8 @@ class AgentDecision(BaseModel):
         explanation: Text explaining the decision, with its source.
         ocr: ``doc_id -> which read was primary and its confidence``.
         trace: Ordered tool calls (``ocr_cache`` marks a cached read).
+        hits: Rules that fired, as ``{rule_id, message}`` (for the demo).
+        events: The masked trace events of this run.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -121,6 +126,8 @@ class AgentDecision(BaseModel):
     bundle_id: str
     decision: str
     rule_ids: tuple[str, ...]
+    rule_decision: str
+    retrieved: tuple[str, ...]
     cited_rule_ids: tuple[str, ...]
     evidence: tuple[EvidenceSpan, ...]
     gates: tuple[Gate, ...]
@@ -129,6 +136,8 @@ class AgentDecision(BaseModel):
     explanation: Explanation
     ocr: dict[str, str]
     trace: tuple[str, ...]
+    hits: tuple[dict[str, str], ...] = ()
+    events: tuple[dict, ...] = ()
 
 
 def parse_amount(value: str | None) -> float | None:
@@ -287,6 +296,8 @@ class IntakeAgent:
                 bundle_id=bundle_id,
                 decision=Decision.ESCALATE.value,
                 rule_ids=(),
+                rule_decision="",
+                retrieved=(),
                 cited_rule_ids=(),
                 evidence=(),
                 gates=(gate,),
@@ -299,6 +310,7 @@ class IntakeAgent:
                 ),
                 ocr={},
                 trace=tuple(trace.tools),
+                events=tuple(trace.events),
             )
         trace.flush()
         return result
@@ -428,6 +440,7 @@ class IntakeAgent:
         trace.step("decide", tool="rule_engine")
         verdict = self.tools._rules().evaluate(claim, seen_claim_numbers)
         decision = Decision(verdict.decision)
+        rule_decision = decision.value
         rule_ids = tuple(verdict.rule_ids)
 
         # Evidence: what the firing rules looked at, plus the required fields.
@@ -514,6 +527,8 @@ class IntakeAgent:
             bundle_id=stored.bundle_id,
             decision=final,
             rule_ids=rule_ids,
+            rule_decision=rule_decision,
+            retrieved=tuple(sorted(retrieved)),
             cited_rule_ids=tuple(cited),
             evidence=evidence,
             gates=tuple(gates),
@@ -522,4 +537,6 @@ class IntakeAgent:
             explanation=explanation,
             ocr=ocr_note,
             trace=(*trace.tools,),
+            hits=tuple({"rule_id": h["rule_id"], "message": h["message"]} for h in hits),
+            events=tuple(trace.events),
         )

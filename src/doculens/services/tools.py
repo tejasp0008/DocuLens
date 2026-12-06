@@ -307,11 +307,11 @@ class DocuLensTools:
         Raises:
             ToolInputError: If no trained model is on disk.
         """
-        from doculens.vision.registry import build_classifier, model_path
+        from doculens.vision.registry import build_classifier, serving_path
 
         key = name or self.config.classifier.model
         if key not in self._classifiers:
-            path = model_path(self.config, key)
+            path = serving_path(self.config, key)
             if not path.is_file():  # type: ignore[union-attr]
                 raise ToolInputError(
                     f"no trained {key} classifier at {path}; run `doculens train-classifier` first"
