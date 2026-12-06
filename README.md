@@ -482,6 +482,43 @@ justification with no citations scores 0.0, not 1.0.
 
 ---
 
+## MCP server
+
+```bash
+pip install -e '.[agent]'
+doculens serve-mcp                  # six tools over MCP on stdio
+doculens serve-mcp --list-tools     # print the catalogue and exit
+```
+
+Six tools, each a thin wrapper over a component already tested here:
+`enhance_image`, `run_ocr`, `classify_document`, `extract_fields`,
+`search_policy_rules` and `validate_claim`. For every one of them a test asserts
+the output equals calling the component directly. Full catalogue, input
+schemas and client configuration in [`docs/MCP.md`](docs/MCP.md).
+
+**Verified against the SDK's own stdio client, not against any client
+application.** The configuration snippet in `docs/MCP.md` is the standard shape
+and has not been run against Claude Desktop, Claude Code or anything else.
+
+**Errors come back as results.** A malformed call returns a typed error naming
+the field and why — a misspelled argument is reported as both the missing one
+and the unexpected one — and the session carries on. Image paths are confined to
+the repository root, symlinks included.
+
+**Two limits worth knowing before relying on a result:**
+
+- **`validate_claim` decides from the generator's clean structured fields, not
+  from OCR output**, and no generated document carries a measured OCR
+  confidence, so the low-confidence branch of the unreadable-document rule has
+  never run on this data. An ACCEPT says the rules are coherent, not that the
+  pipeline copes with degraded pages. Every result carries a `basis` field
+  saying so. The image-to-decision path is the agent's job.
+- **`search_policy_rules` always returns the nearest clauses**, whether or not
+  any applies; `supported: false` means the gate found no real evidence and the
+  caller must not decide from them.
+
+---
+
 ## LLM layer
 
 Everything above the pipeline talks to one interface, `LLMClient`, and never to

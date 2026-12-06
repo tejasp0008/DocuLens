@@ -414,3 +414,27 @@ def test_the_quoted_corpus_shape_matches_the_clause_corpus(readme):
     flat = " ".join(readme.split())
     assert f"{len(clauses)} self-contained provisions" in flat
     assert f"all {len(clauses)} clauses have two queries each" in flat
+
+
+# ------------------------------------------------------------- MCP server
+
+
+def test_the_readme_lists_exactly_the_six_tools_the_server_exposes(readme):
+    """The tool names in prose must be the ones actually served."""
+    from doculens.services.base import PLANNED_TOOLS
+
+    flat = " ".join(readme.split())
+    for tool in PLANNED_TOOLS:
+        assert f"`{tool.name}`" in flat, f"the README no longer names {tool.name}"
+
+
+def test_the_readme_does_not_claim_a_client_was_tested(readme):
+    """The only verified client is the SDK's own."""
+    flat = " ".join(readme.split())
+    assert "not against any client application" in flat
+
+
+def test_the_readme_states_what_validate_claim_decides_from(readme):
+    flat = " ".join(readme.split())
+    assert "not from OCR output" in flat
+    assert "never run on this data" in flat

@@ -27,8 +27,8 @@ dependencies = [
 dev = ["pytest>=8.0", "ruff>=0.5"]
 # v2 extras. Heavy dependencies live here, never in `dependencies`, so that the
 # core install stays light and `make all` keeps reproducing v1 without them.
-# `ml` and `agent` are deliberately empty: the model stack is chosen in the
-# sessions that need it (see PLAN.md), not pinned ahead of that decision.
+# Each extra is filled in by the session that needs it (see PLAN.md), not
+# pinned ahead of that decision.
 ml = [
   # Verified on macOS 26 arm64 (Apple M5) on 2026-12-03. The opencv pins are
   # load-bearing: paddleocr pulls opencv variants that install over the same
@@ -52,7 +52,17 @@ ml = [
   "sentence-transformers==6.3.0",
   "faiss-cpu==1.13.0",
 ]
-agent = []
+agent = [
+  # The MCP SDK, added 2026-12-06. `pip install --dry-run` showed 16 new
+  # packages and no change to any existing one (numpy 2.2.6, cv2 5.0.0,
+  # torch 2.15.0 and pydantic 2.14.4 are untouched), and the full suite,
+  # including the v1 reproduction tests, passed after installing.
+  #
+  # The 2.x server API is callback-based (`on_list_tools`, `on_call_tool` on the
+  # `Server` constructor), not the decorator style of 1.x, so this pin is
+  # load-bearing: code written against one does not run against the other.
+  "mcp==2.3.0",
+]
 demo = ["flask>=3.0"]
 
 [project.scripts]

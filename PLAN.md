@@ -1297,13 +1297,120 @@ weakens the gate. The shared-term check is what keeps the gate working under
 both embedders, and it is the reason the gate is a conjunction rather than a
 cosine threshold alone. Pinned by a test so it cannot become a surprise.
 
-## Session 6 — MCP server
+## Session 6 — MCP server (done)
 
-- [ ] The six tools in `services.base.PLANNED_TOOLS` exposed, each a thin wrapper over already-tested code
-- [ ] Pydantic input and output models per tool; schema violations returned as tool errors, not raised
-- [ ] Server starts and lists its tools in a test, offline
-- [ ] No reimplementation: `enhance_image` and `run_ocr` call `Pipeline` and `OCREngine` directly
-- [ ] Tool catalogue and run instructions documented in `docs/`
+- [x] The six tools in `services.base.PLANNED_TOOLS` exposed, each a thin
+      wrapper over already-tested code. A test asserts the server exposes
+      exactly those names in that order.
+- [x] Pydantic input and output models per tool, `extra="forbid"`; schema
+      violations returned as typed tool errors, never raised
+- [x] The server starts and lists its tools in a test, offline, over a **real
+      stdio transport**
+- [x] No reimplementation: for **all six** tools a test asserts the output
+      equals calling the underlying component directly
+- [x] Tool catalogue and run instructions in `docs/MCP.md`
+- [x] `serve-mcp` CLI command; `mcp==2.3.0` pinned in the `agent` extra
+- [x] 57 new tests (834 total): 54 in `tests/test_mcp_tools.py` and 3 README guards; offline, no network, no key
+
+### Architecture
+
+Two layers, tested separately on purpose.
+
+| module | role | needs `mcp`? |
+| --- | --- | --- |
+| `services/models.py` | Pydantic inputs and outputs, `ImageRef`, `ToolError` | no |
+| `services/tools.py` | `DocuLensTools`: validation, dispatch, the six tools | no |
+| `services/mcp_server.py` | translates MCP's list/call onto the service | yes, lazily |
+
+The adapter is deliberately thin so that "the server lists its tools" is a
+cheap test and so almost everything is verifiable without the protocol.
+**50 of the 54 tests run on a clone without `mcp`** (measured by hiding the
+package and re-running); exactly the 4 that speak the protocol skip. An earlier
+draft gated the whole module with a module-level `importorskip`, which would
+have skipped all 50 service tests -- the ones that exist precisely because that
+layer has no MCP dependency. Caught by reading it back, and fixed.
+
+### Decisions
+
+- **Errors are results, not exceptions.** A raised exception crossing an MCP
+  boundary becomes a transport failure, which tells a model its arguments were
+  wrong only by accident. The typed body names the field and the reason, sets
+  `is_error`, and leaves the session usable; a test sends a bad call and then a
+  good one on the same session. A misspelled argument is reported as *both* the
+  missing `text` and the unexpected `txet`.
+- **Components are built on first use.** The retrieval index loads a ~915 MB
+  model. Listing tools builds nothing; a test asserts that. Measured startup to
+  `initialize` plus `list_tools` is **1.02 s** (median of five, 1.02-1.04 s),
+  almost all of it imports.
+- **Image paths are confined to the repository root, symlinks included.** A
+  server reading paths a model supplied has to refuse `../../etc/passwd`, and
+  resolution happens *before* the containment check so a link cannot smuggle a
+  path out. Tested through a real symlink, and over the real transport.
+  `validate_claim`'s `bundle_id` becomes a directory name, so it is restricted
+  to a plain identifier.
+- **Tools that return document text say it is untrusted in their own
+  description**, and the server sends the same instruction on `initialize`,
+  because that is where a model actually reads it. The test for the
+  initialise-time instruction was originally wrapped in `if instructions:` and
+  so would have passed vacuously if the server sent nothing; it now fails in
+  that case. An injection fixture through `extract_fields` asserts the output
+  keys are unchanged and that no `decision` or `status` field can appear.
+- **`classify_document` and `search_policy_rules` carry their caveats in every
+  result** — synthetic templates, and a synthetic same-author corpus — because
+  those are the two numbers most likely to be over-read once they are detached
+  from this repository.
+
+### DEVIATION FROM THE ORIGINAL PLAN: what `validate_claim` is
+
+`services/base.py` described it as a "future agent loop over the four tools
+above". It is not. It wraps `RuleEngine.evaluate` over a **stored** bundle by
+id, because the Session 6 requirement is a thin wrapper over already-tested
+code and an agent loop is Session 7's work. Recorded here, and the stale
+docstring in `base.py` is corrected rather than left describing a plan the code
+no longer follows.
+
+**The consequence is the most important limitation in this session.** It
+decides from the generator's recorded structured `fields`, never from OCR or
+extraction output. And **0 of all generated documents carry a measured
+`ocr_confidence`**, so the `min_confidence: 55.0` branch of the
+unreadable-document rule — flagged as inert back in Session 1b — **still has
+never fired on real data**. A `validate_claim` ACCEPT is evidence the rules are
+coherent, not that the pipeline copes with degraded pages. Every result carries
+a `basis` field saying so, a test pins the description, and a test pins the
+measured fact (zero documents with a confidence) so that the note cannot go
+stale: if bundles ever start carrying one, that test fails and the note gets
+rewritten, rather than the test being loosened.
+
+**For Session 7:** the agent must supply what this tool does not — extracted
+fields from a real OCR read, and a measured Tesseract-raw confidence for the
+gate. Wiring `ocr_confidence` into bundles is the unfinished half of the
+Session 1b gap, and it is the thing standing between "the rules work" and "the
+system decides".
+
+### Things found while building it
+
+- **MCP 2.3 is not the MCP I assumed.** The 1.x decorator style
+  (`@server.list_tools()`) does not exist; the server takes `on_list_tools` and
+  `on_call_tool` callbacks on the constructor, results use `input_schema` and
+  `is_error` (snake_case), and `stdio_client` takes `StdioServerParameters`.
+  Code written against one does not run against the other, which is why the
+  pin is `==2.3.0` and not `>=`. Found by the first run failing, then by
+  reading the signature rather than guessing again.
+- **The default config path is relative**, so a client launching the server
+  from another directory fails with "config file not found". Verified that an
+  absolute `--config` works from `/tmp`, including a real `run_ocr` on a
+  repository-relative path, and documented it.
+- **Two claims in my first draft of `docs/MCP.md` were wrong and were caught by
+  checking them**: that startup was "well under a second" (measured 1.02 s), and
+  that every tool's output was tested against the direct call (three of six
+  were; the other three tests were then written).
+
+### Not verified
+
+**No MCP client application has been tried.** Everything above was verified
+with the SDK's own stdio client. The configuration snippet in `docs/MCP.md` is
+the standard shape and has not been run against Claude Desktop, Claude Code or
+any other client, and the document says so.
 
 ## Session 7 — Agent
 

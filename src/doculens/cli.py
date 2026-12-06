@@ -176,6 +176,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("build-corpus-manifest", help="index the policy and KYC clause corpus")
 
+    serve = subparsers.add_parser(
+        "serve-mcp", help="serve the six DocuLens tools over MCP on stdio"
+    )
+    serve.add_argument(
+        "--list-tools",
+        action="store_true",
+        help="print the tool catalogue as JSON and exit, without starting a server",
+    )
+
     build_idx = subparsers.add_parser(
         "build-index", help="build and save the clause retrieval index"
     )
@@ -1721,6 +1730,41 @@ def command_eval_retrieval(config: Config, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def command_serve_mcp(config: Config, args: argparse.Namespace) -> int:
+    """Serve the DocuLens tools over MCP, or print the catalogue.
+
+    Logging goes to stderr, never stdout: on a stdio transport stdout *is* the
+    protocol channel, so a stray ``print`` would corrupt the stream and the
+    client would see a parse error with no hint where it came from.
+
+    Args:
+        config: Validated configuration.
+        args: Parsed arguments.
+
+    Returns:
+        Process exit code.
+    """
+    import asyncio
+    import json
+
+    from doculens.services.mcp_server import MCPUnavailableError, serve_stdio
+    from doculens.services.tools import DocuLensTools
+
+    if args.list_tools:
+        catalogue = [
+            {"name": s.name, "description": s.description, "input_schema": s.input_schema}
+            for s in DocuLensTools(config).list_tools()
+        ]
+        print(json.dumps(catalogue, indent=2))
+        return EXIT_OK
+    try:
+        asyncio.run(serve_stdio(config))
+    except MCPUnavailableError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_OK
+
+
 _COMMANDS = {
     "generate": command_generate,
     "degrade": command_degrade,
@@ -1735,6 +1779,7 @@ _COMMANDS = {
     "llm-check": command_llm_check,
     "eval-ocr": command_eval_ocr,
     "eval-extraction": command_eval_extraction,
+    "serve-mcp": command_serve_mcp,
     "build-index": command_build_index,
     "search": command_search,
     "eval-retrieval": command_eval_retrieval,
