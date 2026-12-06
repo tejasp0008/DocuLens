@@ -18,7 +18,7 @@ data:
   doc_types: [claim_form, invoice]
   # The date every relative date in the generator resolves against. Before this
   # existed the generator used Faker's "today", so the corpus -- and every CER
-  # computed from it -- changed with the wall clock. See PLAN.md, Session 3c.
+  # computed from it -- changed with the wall clock. See docs/DESIGN_DECISIONS.md (generator clock pin).
   #
   # 2026-11-10 is not an arbitrary anchor: it is the day the submitted v1
   # dataset was generated, and it is the ONLY date in a 66-day scan that
@@ -138,14 +138,14 @@ classifier:
     # from the same registry the evaluation uses.
     augment_share: 0.7
     # Selected seed's weights (best validation accuracy, ties by lower validation
-    # loss; PLAN.md Session 7b/8). Training never writes here; weights are not committed.
+    # loss; docs/DESIGN_DECISIONS.md (classifier variance)/8). Training never writes here; weights are not committed.
     weights: outputs/models/seeds/classifier_cnn_seed9.pt
 
 # -------------------------------------------------------------------- v2: rag
 # Clause retrieval. Chunking is fixed at one clause per chunk and is not
 # configurable: the corpus is 52 self-contained provisions averaging 232
 # characters, so splitting one would produce fragments less retrievable than
-# the whole and would break the citation the agent has to emit. See PLAN.md.
+# the whole and would break the citation the agent has to emit. See docs/DESIGN_DECISIONS.md.
 rag:
   # sentence_transformers is the shipped default and the only arm whose
   # numbers should be read as dense retrieval. tfidf is TF-IDF reduced by
@@ -174,7 +174,7 @@ rag:
     # clause ranked 1st by dense alone lost to one ranked 15th by both. k=10
     # restores rank sensitivity. The weights say the same thing the per-arm
     # numbers do: dense carries this corpus and lexical matching is the
-    # junior partner. See PLAN.md.
+    # junior partner. See docs/DESIGN_DECISIONS.md.
     rrf_k: 10.0
     candidates: 20
     bm25_weight: 0.5
@@ -186,14 +186,14 @@ rag:
     k1: 1.5
     b: 0.75
   # Does retrieval actually support an answer, or did it just return the
-  # nearest of 52 clauses? Session 7's "no supporting rule found" ESCALATE
+  # nearest of 52 clauses? the agent workflow's "no supporting rule found" ESCALATE
   # uses this. The fused hybrid score cannot answer it -- it spans only
   # 0.1364 to 0.1818 across answerable and out-of-corpus queries alike -- so
   # the gate reads the underlying signals. Both thresholds were chosen on the
   # dev half of a 30-query out-of-corpus set and are tuned for safety: a
   # missed support costs an unnecessary escalation, a false support lets a
   # decision proceed on no evidence. It misses about a third of answerable
-  # queries, and PLAN.md records that honestly.
+  # queries, and docs/DESIGN_DECISIONS.md records that honestly.
   support:
     enabled: true
     min_dense_similarity: 0.45
@@ -204,16 +204,16 @@ rag:
   rerank_model: cross-encoder/ms-marco-MiniLM-L-6-v2
 
 # ------------------------------------------------------------------ v2: agent
-# Deterministic intake agent. Raw Tesseract is the primary read (PLAN.md 4b);
+# Deterministic intake agent. Raw Tesseract is the primary read (docs/DESIGN_DECISIONS.md 4b);
 # the pipeline read is the fallback and the amount cross-check.
 agent:
-  # Calibrated on the VAL split, checked on test (PLAN.md Session 7). 55 -- the
+  # Calibrated on the VAL split, checked on test (docs/DESIGN_DECISIONS.md (agent workflow)). 55 -- the
   # rule engine's own floor -- flags 0.000 of pages with raw CER > 10%, because
   # raw Tesseract reports ~89 even on a lowlight-3 page it reads as empty. 90
   # flags 46% of them at a 15% false-flag rate on val and 44% / 15% on test.
   # A weak signal; the required-field and amount gates are the real backstop.
   min_raw_confidence: 90.0
-  amount_tolerance: 0.001    # relative; chosen on val (PLAN.md Session 7 finish); was 0.01
+  amount_tolerance: 0.001    # relative; chosen on val (docs/DESIGN_DECISIONS.md (agent workflow) finish); was 0.01
   label_window_chars: 80     # evidence span must sit this close after its printed label
   max_tool_calls: 40         # hard limits per bundle; hitting one ESCALATEs
   max_seconds: 180
@@ -237,7 +237,7 @@ extraction:
   extractor: rules               # rules | llm
   # Which stored transcript to read, named by its eval-ocr method. Note this is
   # the pipeline_full transcript by default to match v1's headline method --
-  # but see PLAN.md: pipeline_full destroys decimal points, so for amount
+  # but see docs/DESIGN_DECISIONS.md: pipeline_full destroys decimal points, so for amount
   # fields tesseract_raw is measurably better input.
   ocr_source: tesseract_pipeline_full
   # strict constrains field keys to the known set for the document type; loose
@@ -284,7 +284,7 @@ llm:
   # it stands. json_schema becomes usable once the client post-processes the
   # schema (it then returned 200 and validated in 325 tokens against 370, which
   # is roughly 10 to 15 percent fewer -- but that is one call per mode on one
-  # prompt, n=1, to be re-measured in Session 4). See PLAN.md.
+  # prompt, n=1, to be re-measured in the field extraction). See docs/DESIGN_DECISIONS.md.
   structured_mode: json_object
   # Reasoning budget for the gpt-oss family, which spends completion tokens
   # thinking before emitting content. Set low deliberately: at 8,000 tokens per

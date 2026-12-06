@@ -7,7 +7,7 @@ but *already*, against the very run they were written from. A hand-transcribed
 table is a second source of truth, and the second one is always the one that
 rots.
 
-CLAUDE.md's rule is "never report a number that was not computed". A document
+The project rule is "never report a number that was not computed". A document
 that quotes a figure no file contains breaks that rule just as much as inventing
 one, so the card's tables are parsed here and checked against the results.
 
@@ -264,7 +264,7 @@ def test_the_card_discloses_the_cnn_provenance_debt(card):
 
 
 def test_the_card_keeps_its_synthetic_templated_qualifier(card):
-    """Required by PLAN.md: never quotable as document-classification accuracy.
+    """Required by docs/DESIGN_DECISIONS.md: never quotable as document-classification accuracy.
 
     Whitespace is collapsed first: the sentence is hard-wrapped in the source,
     so a naive substring search fails on the line break rather than on the

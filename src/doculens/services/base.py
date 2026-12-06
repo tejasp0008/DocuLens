@@ -18,8 +18,8 @@ MCP tool                  Wraps
 **``validate_claim`` is not what this table originally promised.** It was
 planned as a "future agent loop over the four tools above". It wraps the
 deterministic rule engine over a *stored* bundle instead, for two reasons: the
-Session 6 requirement is that each tool be a thin wrapper over already-tested
-code, and an agent loop is Session 7's work, not a wrapper. The consequence is
+The MCP requirement is that each tool be a thin wrapper over already-tested
+code, and an agent loop belongs to the agent workflow, not a wrapper. The consequence is
 that it decides from the bundle's structured fields and never from OCR output;
 every result says so in its ``basis`` field.
 

@@ -11,7 +11,7 @@ qualifier attached.
 
 Evaluated 2026-12-05 against the corpus generated at
 `data.reference_date: 2026-11-10`, the date pinned in `configs/default.yaml`.
-That matters: before Session 3c the generator resolved relative dates against
+That matters: before the generator clock pin the generator resolved relative dates against
 `date.today()`, so the corpus drifted daily and a figure quoted without its
 dataset is a figure about data that no longer exists.
 
@@ -250,7 +250,7 @@ own.** Reading them:
 
 ## Ten-seed variance
 
-Selection rule, fixed before any seed was trained (PLAN.md Session 7b): the agent's
+Selection rule, fixed before any seed was trained (docs/DESIGN_DECISIONS.md (classifier variance)): the agent's
 classifier is the seed with the best **validation** accuracy, ties broken by lower
 validation loss. The test split is read only to report mean, minimum and maximum.
 All ten seeds tie at validation accuracy 1.00; **seed 9** has the lowest validation

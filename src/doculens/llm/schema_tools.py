@@ -5,7 +5,7 @@ Sending ``model_json_schema()`` to Groq with
 **HTTP 400**, and not because the model lacks support.
 
 **Which clause is actually missing, measured by a control call rather than
-inferred.** Session 2b recorded the cause as a missing
+inferred.** the LLM follow-up recorded the cause as a missing
 ``additionalProperties: false``. That is wrong for the schemas in this
 project, and the correction is worth stating because it changes what the fix
 has to do. Pydantic *does* emit ``additionalProperties: false`` whenever the

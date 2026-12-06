@@ -2,7 +2,7 @@
 
 ``ScriptedLLM`` here proves the code handles a *given* reply (a compliant one,
 a hallucinated citation); it says nothing about how often a real model replies
-that way. That comes from the live run recorded in PLAN.md.
+that way. That comes from the live run recorded in docs/DESIGN_DECISIONS.md.
 """
 
 from __future__ import annotations

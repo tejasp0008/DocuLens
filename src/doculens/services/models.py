@@ -170,7 +170,7 @@ class RunOcrInput(BaseModel):
     Attributes:
         image: The page to read.
         pipeline: Optional DIP pipeline to apply first. ``None`` reads the raw
-            image, which Session 4b established is the better default.
+            image, which the extraction hardening established is the better default.
         engine: Optional engine override.
     """
 
@@ -422,7 +422,7 @@ class ValidateClaimOutput(BaseModel):
 class ToolError(BaseModel):
     """A tool failure, returned rather than raised.
 
-    The Session 6 requirement is that a schema violation comes back as a tool
+    The MCP server requirement is that a schema violation comes back as a tool
     error. A raised exception crossing an MCP boundary becomes a transport
     failure, which tells the caller its request was malformed only by
     accident; a typed error tells it which argument and why, and leaves the

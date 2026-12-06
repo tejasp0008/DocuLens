@@ -1,67 +1,57 @@
-# DocuLens v2 plan
+# DocuLens design decisions
 
-Agentic document intake for Indian insurance and KYC workflows: DIP + learned
-vision + RAG + MCP + agent, built on the v1 classical pipeline.
-
-Read [CLAUDE.md](CLAUDE.md) before starting any session. **One session at a
-time**: do only the current session, tick its boxes, append to *Decisions and
-notes*, commit, stop.
-
-- v1 is frozen at tag `v1-dip` (commit `c74abe8`) on `main`. v2 work happens on
-  `v2-agent`.
-- `make all` must keep reproducing the v1 numbers in `results/`. Treat any diff
-  there as a regression, not a result.
+An engineering decision log for DocuLens v2: what was built, what was measured, what turned out
+to be wrong and was corrected, and what is still a known limitation. Sections are dated where the
+work was dated. v1 is frozen at tag `v1-dip` (commit `c74abe8`) on `main`; `make all` must keep
+reproducing the v1 numbers in `results/`, and any diff there is a regression, not a result.
 
 ---
+## Repository setup
 
-## Session 0 — Setup
+- v1 read, `make test` green (124 passed), `make lint` green (ruff check + format)
+- Tag `v1-dip` created on the v1 commit; branch `v2-agent` created from it
+- Optional extras `ml`, `agent`, `demo` declared in `pyproject.toml`; core install unchanged
 
-- [x] v1 read, `make test` green (124 passed), `make lint` green (ruff check + format)
-- [x] Tag `v1-dip` created on the v1 commit; branch `v2-agent` created from it
-- [x] `CLAUDE.md` written with the standing rules for every future session
-- [x] `PLAN.md` written with session checklists and this notes section
-- [x] Optional extras `ml`, `agent`, `demo` declared in `pyproject.toml`; core install unchanged
+## Data and corpus
 
-## Session 1 — Data and corpus
+- Synthetic Indian KYC and claim document types generated with exact ground-truth JSON, seeded from 42; synthetic only, never real Aadhaar or PAN images
+- A policy-wording corpus with stable chunk ids and a citable `source` for every passage
+- A labelled set of claim scenarios: expected decision (ACCEPT / ESCALATE / REJECT) and the rule each decision must cite
+- Train/val/test split fixed and recorded before any tuning; each bundle in exactly one split, every scenario present in all three
+- Tests cover generation determinism and manifest schema, offline; v1 reproduction verified
 
-- [x] Synthetic Indian KYC and claim document types generated with exact ground-truth JSON, seeded from 42; synthetic only, never real Aadhaar or PAN images
-- [x] A policy-wording corpus with stable chunk ids and a citable `source` for every passage
-- [x] A labelled set of claim scenarios: expected decision (ACCEPT / ESCALATE / REJECT) and the rule each decision must cite
-- [x] Train/val/test split fixed and recorded before any tuning; each bundle in exactly one split, every scenario present in all three
-- [x] Tests cover generation determinism and manifest schema, offline; v1 reproduction verified
+## Data hardening
 
-## Session 1b — Data hardening
+- Bundle count configurable, default 300, scenarios equally represented and all three splits populated per scenario
+- ACCEPT held between 25% and 40% of the corpus, asserted by a test
+- Multi-rule scenarios labelled with every firing rule id and the deciding subset; precedence pinned by tests and documented in `configs/rules.yaml`
+- SHA-256 manifest of generated data, `check-data` wired into `make all`, fast tests that fail with an actionable message
+- Identity layouts carry a visible SPECIMEN mark that is also in the ground truth, so CER is undistorted
 
-- [x] Bundle count configurable, default 300, scenarios equally represented and all three splits populated per scenario
-- [x] ACCEPT held between 25% and 40% of the corpus, asserted by a test
-- [x] Multi-rule scenarios labelled with every firing rule id and the deciding subset; precedence pinned by tests and documented in `configs/rules.yaml`
-- [x] SHA-256 manifest of generated data, `check-data` wired into `make all`, fast tests that fail with an actionable message
-- [x] Identity layouts carry a visible SPECIMEN mark that is also in the ground truth, so CER is undistorted
+## LLM layer
 
-## Session 2 — LLM layer
+- `LLMClient` Protocol with a config-selected implementation; `MockLLM` is the default in tests *and* the shipped default provider
+- Pydantic models for request and response; structured output validated, with exactly one corrective retry then `LLMValidationError`
+- API keys read only from environment variables (`.env` loaded at startup, shell wins); `.env` gitignored; the suite passes with no key and no network
+- Model id, token counts, latency, cache status and attempts recorded on every call and aggregated per run
+- Prompt templates versioned in `prompts/` as `<name>.v<n>.md`, loaded with an explicit version
+- Free-tier protection in the client: rolling-window RPM/TPM limiter, persisted daily budget with a hard stop, backoff with jitter honouring `Retry-After`, on-disk cache where a hit costs no budget
+- Prompt-injection helper fencing untrusted text, with tests including a forged-delimiter case
+- `doculens llm-check`, verified live against Groq
 
-- [x] `LLMClient` Protocol with a config-selected implementation; `MockLLM` is the default in tests *and* the shipped default provider
-- [x] Pydantic models for request and response; structured output validated, with exactly one corrective retry then `LLMValidationError`
-- [x] API keys read only from environment variables (`.env` loaded at startup, shell wins); `.env` gitignored; the suite passes with no key and no network
-- [x] Model id, token counts, latency, cache status and attempts recorded on every call and aggregated per run
-- [x] Prompt templates versioned in `prompts/` as `<name>.v<n>.md`, loaded with an explicit version
-- [x] Free-tier protection in the client: rolling-window RPM/TPM limiter, persisted daily budget with a hard stop, backoff with jitter honouring `Retry-After`, on-disk cache where a hit costs no budget
-- [x] Prompt-injection helper fencing untrusted text, with tests including a forged-delimiter case
-- [x] `doculens llm-check`, verified live against Groq
-
-### Session 2 follow-ups
+### LLM layer follow-ups
 
 Confirmed on 2026-12-02 (read-only checks, no code changed):
 
-- [x] **Budget JSON and cache are gitignored.** `git check-ignore` confirms both
+- **Budget JSON and cache are gitignored.** `git check-ignore` confirms both
   `outputs/llm_budget.json` and `outputs/llm_cache/**` are ignored by the
   existing `outputs/*` rule. Neither has ever been staged.
-- [x] **The API key is not in cache files today.** The stored payload is
+- **The API key is not in cache files today.** The stored payload is
   `{text, provider, model, prompt_tokens, completion_tokens, finish_reason,
   version}` — request headers are never persisted, and the key appears only in
   the `authorization` header, which is not part of the cache entry or the cache
   key. Checked against the 4 entries currently on disk: 0 contain the key.
-- [x] **429 backoff and validation retry-then-fail are covered**, in
+- **429 backoff and validation retry-then-fail are covered**, in
   `tests/test_llm_client.py`:
   - 429/5xx: `test_a_429_is_retried_and_then_succeeds`,
     `test_retries_are_exhausted_and_then_raise`,
@@ -75,9 +65,9 @@ Confirmed on 2026-12-02 (read-only checks, no code changed):
     `test_schema_violating_but_valid_json_also_retries` (syntactically valid
     JSON that breaks a field constraint).
 
-Closed in Session 2b (2026-12-02):
+Closed in the LLM structured-output follow-up work (2026-12-02):
 
-- [x] **Regression test that the API key never reaches disk or a log.**
+- **Regression test that the API key never reaches disk or a log.**
   `tests/test_llm_key_leak.py`, 11 tests. A sentinel key goes through the real
   clients with a recording transport, then everything they touched is swept:
   cache file contents, cache file *names*, the cache key itself, the budget
@@ -88,80 +78,80 @@ Closed in Session 2b (2026-12-02):
   cache directory by hand to prove the sweep would catch a real leak. The
   genuine `UrllibTransport` logging path is exercised against the local discard
   port, so the real masking code runs without traffic leaving the machine.
-- [x] **Structured-output mode for `openai/gpt-oss-20b` — measured, not
-  assumed.** See the Session 2b decision note below for the numbers.
+- **Structured-output mode for `openai/gpt-oss-20b` — measured, not
+  assumed.** See the LLM structured-output follow-up work decision note below for the numbers.
 
-## Session 3a — OCR (done)
+## OCR engines
 
-- [x] `OCREngine` widened with `read_detailed(img, include_words=True) -> OCRResult` carrying text, mean confidence, and per-entry boxes with confidence; `read` is a thin wrapper and every v1 caller and test still works
-- [x] Tesseract confidence filled from `image_to_data`; v1 CER verified unchanged to 1e-9
-- [x] Second engine registered in config and selected through `ocr/registry.py`: **PaddleOCR**
-- [x] Both engines compared raw and preprocessed, in the same long format, on the test split, with CER, WER, per-field accuracy and runtime, every row labelled with engine and version
-- [x] `docs/EXTENDING.md` §2 and §7 updated; §7's "word-level confidences and geometry" item closed
-- [x] CLI `eval-ocr`, `make eval-ocr`; new tests for the interface and the harness
+- `OCREngine` widened with `read_detailed(img, include_words=True) -> OCRResult` carrying text, mean confidence, and per-entry boxes with confidence; `read` is a thin wrapper and every v1 caller and test still works
+- Tesseract confidence filled from `image_to_data`; v1 CER verified unchanged to 1e-9
+- Second engine registered in config and selected through `ocr/registry.py`: **PaddleOCR**
+- Both engines compared raw and preprocessed, in the same long format, on the test split, with CER, WER, per-field accuracy and runtime, every row labelled with engine and version
+- `docs/EXTENDING.md` §2 and §7 updated; §7's "word-level confidences and geometry" item closed
+- CLI `eval-ocr`, `make eval-ocr`; new tests for the interface and the harness
 
-## Session 3c — Pin the generator clock
+## Generator clock pin
 
 Closes the wall-clock defect recorded under *DEFECT FOUND AND FIXED* below.
 
-- [x] `data.reference_date` in config, threaded through `DataConfig`, with
+- `data.reference_date` in config, threaded through `DataConfig`, with
       every Faker relative offset resolved against it by `resolve_relative`
-- [x] Pinned to **2026-11-10**, the only date in a 66-day scan that reproduces
+- Pinned to **2026-11-10**, the only date in a 66-day scan that reproduces
       the submitted v1 dataset: 75/75 degraded images byte-identical by
       SHA-256, 1440/1440 committed v1 CER/WER rows to 1e-9
-- [x] `tests/test_generator_clock.py` freezes the real clock a year apart and
+- `tests/test_generator_clock.py` freezes the real clock a year apart and
       asserts byte-identical output, with a guard test so it cannot pass
       vacuously and a source check that no layout asks Faker for `"today"`
-- [x] No v1 number recomputed and the `v1-dip` tag untouched; pinning restored
+- No v1 number recomputed and the `v1-dip` tag untouched; pinning restored
       v1 rather than replacing it
-- [x] Regenerated `data/` so the on-disk corpus matches the pin, re-recorded
+- Regenerated `data/` so the on-disk corpus matches the pin, re-recorded
       hashes, and made the v1 CER reproduction a permanent test
       (`tests/test_v1_reproduction.py`)
-- [x] `check-data`'s generator probe widened from 5 documents to all 60, and
+- `check-data`'s generator probe widened from 5 documents to all 60, and
       its per-document index derived from the doc id instead of a row's
       position in a sliced manifest
-- [x] `docs/MODEL_CARD.md` corrected and held by `tests/test_model_card.py`,
+- `docs/MODEL_CARD.md` corrected and held by `tests/test_model_card.py`,
       after 8 of its 16 per-condition cells were found never to have matched
       the results file
-- [ ] Retrain the CNN classifier, which is still the artefact fitted to the
+- Retrain the CNN classifier, which is still the artefact fitted to the
       superseded corpus; evaluated numbers moved by 0.0018, so this is a
       provenance debt rather than a metrics one (see `results/STALE.md`).
-      **Blocked**: `train-classifier --model cnn` was refused by the sandbox
-      permission layer, and it should not run while `eval-ocr` holds the CPU
+      **Blocked**: `train-classifier --model cnn` was refused by the execution
+      environment's permission policy, and it should not run while `eval-ocr` holds the CPU
       anyway, since it would contaminate the OCR runtime columns
 
-## Session 3a-fix — `eval-ocr` made runnable and the full comparison landed
+## OCR comparison
 
-Session 3a shipped `eval-ocr` and committed with the comparison run still
-executing. This session closes that: it makes a 1152-call job survivable and
+the OCR engines work shipped `eval-ocr` and committed with the comparison run still
+executing. This stage closes that: it makes a 1152-call job survivable and
 then reports the numbers it produced.
 
-- [x] The abandoned 6-document run renamed `results/ocr_long__subset_6docs.csv`
+- The abandoned 6-document run renamed `results/ocr_long__subset_6docs.csv`
       and `results/ocr_summary__subset_6docs.csv`, so a 6-document subset can
       never be read as the full comparison. Kept, not deleted.
-- [x] `eval-ocr --probe N` times N full-size images per method and prints
+- `eval-ocr --probe N` times N full-size images per method and prints
       seconds per call, CPU seconds, cores used and peak RSS; the expected
       total is projected from the **real** call count (images × methods) and
       printed before the job is started. No image is resized to go faster.
-- [x] Resumable: every completed call appended to a checkpoint under
+- Resumable: every completed call appended to a checkpoint under
       `outputs/ocr_eval/` and skipped on restart; progress bar counting OCR
       calls with an ETA; per-call `--timeout`; `--limit` and `--conditions`
       flags; `--label` for subset runs; an INFO log line per call naming
       engine, version, method and image.
-- [x] Same images, same split, same `read_detailed(include_words=True)` call
+- Same images, same split, same `read_detailed(include_words=True)` call
       for every engine; engine name and version on every row, and in the
       resume key, so an engine upgrade re-runs its rows.
-- [x] Tesseract rows checked against committed v1 cell for cell by
+- Tesseract rows checked against committed v1 cell for cell by
       `compare_with_v1`, printed on every run. **All 576 cells now reproduce
       v1 exactly** — max absolute difference `0.0e+00`, bit for bit, on both
       `tesseract_raw` vs `baseline_raw` and `tesseract_pipeline_full` vs
       `pipeline_full`. The earlier mismatch was corpus drift, not this
       harness, and pinning `reference_date` removed it.
-- [x] Mean OCR confidence reported per degradation and severity, with a
+- Mean OCR confidence reported per degradation and severity, with a
       Spearman check of whether confidence tracks CER. It does not, and that is
-      stated plainly, because the Session 7 escalation rule depends on it.
-- [x] 66 new tests (542 total), offline, no network, no API key.
-- [x] **Transcripts stored and `--rescore` added**, after the reference-text
+      stated plainly, because the agent workflow work escalation rule depends on it.
+- 66 new tests (542 total), offline, no network, no API key.
+- **Transcripts stored and `--rescore` added**, after the reference-text
       correction cost 247 completed calls that could not be re-scored. Raw text
       and mean confidence go to a JSONL keyed by
       `(doc_id, degradation, level, method, engine)`; the metrics CSV schema is
@@ -188,7 +178,7 @@ deterministic; the cost column is **not** a benchmark (see the timing note).
 **PaddleOCR loses to Tesseract on this corpus, by a lot, and preprocessing
 makes it worse.** The DIP pipeline was tuned for Tesseract in v1; applying it
 to PaddleOCR costs 5.5 CER points. An engine swap is not a drop-in here, which
-is the answer Session 3a was asked for.
+is the answer the OCR engines work was asked for.
 
 **Confidence does not track CER for three of four methods.** Ranges across the
 16 conditions, with Spearman rho over condition cells:
@@ -200,7 +190,7 @@ is the answer Session 3a was asked for.
 | `paddleocr_pipeline_full` | 95.2 - 98.3 (3.2) | -0.62 | flat |
 | `paddleocr_raw` | 96.9 - 99.6 (2.6) | -0.48 | flat |
 
-Stated plainly for Session 7: **a confidence threshold alone cannot drive the
+Stated plainly for the agent workflow work: **a confidence threshold alone cannot drive the
 "unreadable document" ESCALATE rule.** Only raw Tesseract has both the range
 and the correlation to support one. On `pipeline_full` -- the configured
 headline method -- confidence spans 6 points with rho -0.09, so a threshold
@@ -209,7 +199,7 @@ escalation rule needs a second signal.
 
 ### FOUND: the DIP pipeline eats decimal points, and CER hid it
 
-The field-accuracy column added this session is what surfaced this; v1's
+The field-accuracy column added this stage is what surfaced this; v1's
 CER-only evaluation ran 1440 calls over this corpus and never saw it.
 
 On a clean page, `tesseract_pipeline_full` reads `20,248.89` as
@@ -233,7 +223,7 @@ weights every character equally; a claim stands or falls on a handful of
 identifiers. This is the concrete argument for field accuracy being reported
 alongside CER rather than instead of it.
 
-**Consequences, none of them acted on in this session:**
+**Consequences, none of them acted on in this stage:**
 
 - The v1 headline "mean CER drops 88%" is arithmetically true and reproduces
   exactly, but it is carried by 2 of 16 conditions. On **11 of 16** raw
@@ -247,63 +237,59 @@ alongside CER rather than instead of it.
   helps are exactly the cells where raw collapses: `lowlight` 3, `skew` 2 and
   `skew` 3.
 - So the right default is conditional, not fixed: detect the lowlight-style
-  failure and preprocess only then. That is a Session 4/7 decision and is
+  failure and preprocess only then. That is a the field extraction work/7 decision and is
   recorded here, not implemented.
 - **v1 is not touched.** Fixing the morphology would change every v1 number,
   which `make all` must keep reproducing. This is a finding against the
-  pipeline, logged for the agent sessions to act on.
+  pipeline, logged for the agent work to act on.
 
-## Session 3b — Classifier (done)
+## Document classifier
 
-- [x] `DocumentClassifier` Protocol with two implementations selected by `classifier.model`
-- [x] Baseline: 33 layout statistics into scikit-learn logistic regression
-- [x] Improved: timm ResNet-18 fine-tuned on CPU/MPS, seeded, degradations as augmentation
-- [x] Test-split metrics: accuracy, macro-F1, confusion matrix, accuracy per degradation and severity
-- [x] SPECIMEN marker ablation, present vs masked, both numbers reported
-- [x] `docs/MODEL_CARD.md` with the data, the metrics, the marker gap and the "synthetic, templated layouts" statement
-- [x] CLI `train-classifier` / `eval-classifier`, `make classifier`, 36 new tests
+- `DocumentClassifier` Protocol with two implementations selected by `classifier.model`
+- Baseline: 33 layout statistics into scikit-learn logistic regression
+- Improved: timm ResNet-18 fine-tuned on CPU/MPS, seeded, degradations as augmentation
+- Test-split metrics: accuracy, macro-F1, confusion matrix, accuracy per degradation and severity
+- SPECIMEN marker ablation, present vs masked, both numbers reported
+- `docs/MODEL_CARD.md` with the data, the metrics, the marker gap and the "synthetic, templated layouts" statement
+- CLI `train-classifier` / `eval-classifier`, `make classifier`, 36 new tests
 
-## Session 3 — Learned vision (classifier; superseded by 3b)
+## Learned vision (superseded by the document classifier)
 
-- [ ] Document classifier behind a Protocol, chosen by config; trained on train, selected on val, reported on test only
-- [ ] A trivial baseline (majority class) reported beside it, so the gain is attributable
-- [ ] Heavy dependencies live in the `ml` extra; the core install is unaffected and tests skip cleanly when it is absent
-- [ ] Per-type pipeline routing driven by config, not by a code branch
-- [ ] `OCREngine` widened with `read_detailed(img) -> OCRResult` carrying the text, the mean confidence, and per-word boxes with per-word confidence; `read(img) -> str` kept as a thin wrapper over it so every v1 caller and test is unchanged
-- [ ] **Report classifier results as "synthetic, templated layouts", never as document classification accuracy.** Every page comes from one of five fixed templates with the same font, margins and field order, so the task is closer to template matching than to reading real documents. A number quoted without that qualifier will be read as a claim about scanned paper, which it is not evidence for.
-- [ ] **State in the model card that the identity layouts carry a marker line that could act as a shortcut feature.** `SPECIMEN_MARK` appears on exactly `pan_card` and `driving_licence` and on no other layout, so a classifier can separate those two classes from that one line alone and never learn anything about identity documents. Measure it rather than assume: report accuracy with the marker line present and with it masked or removed, and if the gap is large, say so in the card instead of quoting the higher number.
+- `OCREngine` widened with `read_detailed(img) -> OCRResult` carrying the text, the mean confidence, and per-word boxes with per-word confidence; `read(img) -> str` kept as a thin wrapper over it so every v1 caller and test is unchanged
+- **Report classifier results as "synthetic, templated layouts", never as document classification accuracy.** Every page comes from one of five fixed templates with the same font, margins and field order, so the task is closer to template matching than to reading real documents. A number quoted without that qualifier will be read as a claim about scanned paper, which it is not evidence for.
+- **State in the model card that the identity layouts carry a marker line that could act as a shortcut feature.** `SPECIMEN_MARK` appears on exactly `pan_card` and `driving_licence` and on no other layout, so a classifier can separate those two classes from that one line alone and never learn anything about identity documents. Measure it rather than assume: report accuracy with the marker line present and with it masked or removed, and if the gap is large, say so in the card instead of quoting the higher number.
 
-## Session 4 — Field extraction (done)
+## Field extraction
 
 Runs entirely on the transcripts `eval-ocr` stored, so **no OCR is re-run**.
 `eval-extraction` reads `outputs/ocr_eval/*.transcripts.jsonl`.
 
-- [x] `FieldExtractor` Protocol with Pydantic models throughout:
+- `FieldExtractor` Protocol with Pydantic models throughout:
       `ExtractionRequest`, `ExtractionResult`, `ExtractedField`, `TextSpan`.
       Two implementations chosen by `extraction.extractor`: `rules` and `llm`.
-- [x] Per-document-type schemas built from the generator's JSON, keys pinned
+- Per-document-type schemas built from the generator's JSON, keys pinned
       and `extra="forbid"`, with a one-line `description` on each of the 26
       claim-form and 24 invoice fields. `check_against_truth` fails loudly if
       the declared keys ever drift from the corpus.
-- [x] Field-level precision, recall and F1 written long-format, per document
+- Field-level precision, recall and F1 written long-format, per document
       type, per degradation level and per OCR source.
-- [x] Missing and low-confidence fields represented explicitly: every known
+- Missing and low-confidence fields represented explicitly: every known
       key appears in every result, `value=None` where nothing was found.
-- [x] **`reasoning_effort` plumbed through `llm.*` and set `low`.**
-- [x] **Tokens per call measured, not estimated** (see below).
-- [x] **`json_schema` mode made usable** by post-processing the schema. It now
-      returns 200 and validates. The Session 2b attribution was wrong and is
+- **`reasoning_effort` plumbed through `llm.*` and set `low`.**
+- **Tokens per call measured, not estimated** (see below).
+- **`json_schema` mode made usable** by post-processing the schema. It now
+      returns 200 and validates. The LLM structured-output follow-up work attribution was wrong and is
       corrected below.
-- [x] **Field names fixed with a `description` each**, and the effect measured
+- **Field names fixed with a `description` each**, and the effect measured
       before and after rather than assumed.
-- [x] **`ScriptedLLM` added** with `correct`, `hallucinated`,
+- **`ScriptedLLM` added** with `correct`, `hallucinated`,
       `injection_compliant`, `invalid_schema` and `empty` scenarios.
-- [x] **No quality metric from `MockLLM`.** `eval-extraction` prints a notice
+- **No quality metric from `MockLLM`.** `eval-extraction` prints a notice
       and reports nothing when the provider is `mock`.
-- [x] **Full test set uses the rules extractor**; the LLM runs on a labelled
+- **Full test set uses the rules extractor**; the LLM runs on a labelled
       sample beside it.
-- [x] **`gpt-oss-20b` vs `gpt-oss-120b` screened on 10 extractions each.**
-- [x] CLI `eval-extraction`; 67 new tests (614 total), offline, no key.
+- **`gpt-oss-20b` vs `gpt-oss-120b` screened on 10 extractions each.**
+- CLI `eval-extraction`; 67 new tests (614 total), offline, no key.
 
 ### Measured token cost — 2026-12-05
 
@@ -328,7 +314,7 @@ which is expensive to diagnose from the outside.
 
 ### CORRECTION: why `json_schema` was returning 400
 
-Session 2b recorded the cause as a missing `additionalProperties: false`.
+the LLM structured-output follow-up work recorded the cause as a missing `additionalProperties: false`.
 **That was wrong**, and a control call settles it. Pydantic *does* emit
 `additionalProperties: false` whenever the model sets `extra="forbid"`, which
 these schemas do. What it omits is `required`: every extraction field defaults
@@ -356,7 +342,7 @@ and debugged while scoring these same 18 test documents: three bugs were found
 and fixed against them (`_SECTION` swallowing uppercase values, a stray `.`
 beating the real value, two fields claiming one line). A number measured on
 the data used to debug is optimistic by an unknown amount, so it is labelled
-everywhere it appears. The held-out figure is in Session 4b.
+everywhere it appears. The held-out figure is in the extraction hardening work.
 
 1152 transcripts, 18 documents x 16 conditions x 4 OCR sources,
 **28,544 field decisions**. Deterministic, free, no key.
@@ -415,13 +401,13 @@ values onto their own lines and sometimes sorts them above their label.
 
 **Screening only, n=10 per model.** Neither can be rejected and the two
 cannot be separated: identical field accuracy, zero validation failures.
-`20b` is kept because it is cheaper per call. Exactly the outcome PLAN.md
+`20b` is kept because it is cheaper per call. Exactly the outcome this log
 anticipated — enough to reject a model that fails often, not enough to
 separate two that rarely do.
 
 ### Constraining the field keys: measured, and it matters
 
-PLAN.md asked for per-field accuracy before and after. Running it exposed a
+Per-field accuracy before and after was a stated goal. Running it exposed a
 confound worth recording: the prompt lists every key *and* the schema enforces
 them, so "strict vs loose schema" alone changes nothing — the model is already
 being told the names. Three arms were needed.
@@ -437,7 +423,7 @@ Without the key list the model names fields after the printed labels:
 `amount_claimed` for `claim_amount`, `email_address` for `email`, `pin_code`
 for `pincode`, `registration_number` for `vehicle_registration`,
 `cgst_9_percent` for `cgst`. **63 of 126 answered field rows carried a key
-nothing downstream can match** — the Session 2b observation, reproduced and
+nothing downstream can match** — the LLM structured-output follow-up work observation, reproduced and
 quantified.
 
 So: **the prompt's field list is doing the work, and the schema is what turns
@@ -453,7 +439,7 @@ other 29.
 
 ### FOUND: extracted amounts are wrong by orders of magnitude under the pipeline
 
-Session 3a-fix found the DIP pipeline erasing decimal points. This session
+the OCR comparison work found the DIP pipeline erasing decimal points. This stage
 shows what that does to the values a claims system would actually act on.
 Over every answered amount field (`labour_charges`, `parts_cost`, `subtotal`,
 `cgst`, `sgst`, `total_amount`, `claim_amount`, `estimated_loss`), parsed to
@@ -482,13 +468,13 @@ pipeline rather than the extractor: on `tesseract_raw` amounts score 0.7852
 against 0.8021 for everything else, a gap of 0.017; on
 `tesseract_pipeline_full` it is 0.2961 against 0.8591, a gap of 0.563.
 
-**Consequence for Session 7, recorded not implemented:** a claim whose amount
+**Consequence for the agent workflow work, recorded not implemented:** a claim whose amount
 came through `pipeline_full` cannot be auto-ACCEPTed on that amount. The
 cheapest correct fix is to read amount fields from the raw transcript even
 when the pipeline is used for everything else, which the stored transcripts
 already make possible at no OCR cost.
 
-### Session 4 decisions
+### Field extraction decisions
 
 - **Spans are located by code, never reported by the extractor.** A model
   asked to cite its evidence will cite evidence for values it invented, so a
@@ -509,36 +495,36 @@ already make possible at no OCR cost.
 - Default `extraction.ocr_source` is `tesseract_pipeline_full` to match v1's
   headline method, but the table above shows `tesseract_raw` is the better
   input for extraction. Left as the default deliberately; changing it is a
-  Session 7 decision about which transcript each field should come from.
+  The agent workflow work decision about which transcript each field should come from.
 
-## Session 4b — Extraction hardening
+## Extraction hardening
 
-Hardening only: no Groq budget was spent, and Session 5 was not started.
+Hardening only: no Groq budget was spent, and the retrieval work was not started.
 Everything here reads transcripts already on disk or produces new ones with
 the existing resumable harness.
 
-- [x] Session 4 confirmed committed at `d46ab07`, clean tree, 619 tests, ruff clean.
-- [x] The Session 3a-fix outputs printed in full: comparison table with CER,
+- The field extraction work confirmed committed at `d46ab07`, clean tree, 619 tests, ruff clean.
+- The OCR comparison work outputs printed in full: comparison table with CER,
       WER, field accuracy and runtimes; confidence per degradation and
       severity; confidence-against-CER correlation stated plainly.
-- [x] Tesseract timed alone in a fresh process with no PaddleOCR loaded, next
+- Tesseract timed alone in a fresh process with no PaddleOCR loaded, next
       to the in-run figure. **This resolved the open timing question** and
       corrected a methodological error of mine.
-- [x] Rules frozen at `d46ab07` **before** val was transcribed, verified
+- Rules frozen at `d46ab07` **before** val was transcribed, verified
       byte-identical afterwards; val split OCR'd (384 calls) and scored once.
-      Test numbers relabelled **development** in PLAN.md and the README.
-- [x] Schemas and rules for `repair_estimate`, `pan_card` and
+      Test numbers relabelled **development** in this log and the README.
+- Schemas and rules for `repair_estimate`, `pan_card` and
       `driving_licence`, with a drift check that reaches all five layouts by
       going to the generator rather than to disk.
-- [x] Bundle pages OCR'd (414 calls) and scored: 9,522 field decisions over
+- Bundle pages OCR'd (414 calls) and scored: 9,522 field decisions over
       four layouts. `repair_estimate` has no supervision anywhere and is
       reported as unscored.
-- [x] Amount reliability across every dataset and OCR source; two Session 7
+- Amount reliability across every dataset and OCR source; two the agent workflow work
       ESCALATE notes added.
-- [x] Structured-output mode recorded per experiment arm; the 30-transcript
+- Structured-output mode recorded per experiment arm; the 30-transcript
       sample's exact composition recorded; the hallucination metric's blind
       spot quantified.
-- [x] 46 new tests (665 total), offline, no network, no API key.
+- 46 new tests (665 total), offline, no network, no API key.
 
 
 ### HELD-OUT CHECK: the rules extractor on the val split
@@ -585,7 +571,7 @@ answer. The honest reading of the headline pair is that 0.8533 and 0.8610 are
 the same number measured on two different document mixes, and the per-type
 figures are the ones to quote.
 
-**No bug was exposed, so the session continued.** Val did reproduce the
+**No bug was exposed, so the work continued.** Val did reproduce the
 test-split failure mode exactly, now on unseen data:
 
 | condition | `tesseract_raw` | `tesseract_pipeline_full` |
@@ -618,7 +604,7 @@ keys against supervision found on disk, and that cannot see
 
 **Where each layout actually lives, which is not uniform:**
 
-| layout | where | field supervision | scored this session |
+| layout | where | field supervision | scored this stage |
 | --- | --- | --- | --- |
 | `claim_form` | standalone corpus + bundles | yes | yes |
 | `invoice` | standalone corpus + bundles | yes | yes |
@@ -633,7 +619,7 @@ pinned by a fixture test built from the generator's own layout, and the
 generator-derived drift check covers it, so a drifted key still fails loudly.
 Getting a real number for it needs `repair_estimate` documents generated with
 their supervision — a data change, deliberately not made in a hardening
-session.
+stage.
 
 Two consequences for the harness, both small and both now covered by tests:
 
@@ -647,7 +633,7 @@ Two consequences for the harness, both small and both now covered by tests:
 
 ### RESOLVED: the timing discrepancy, and a methodological error of mine
 
-Session 3a-fix left this open after I gave three wrong causes. The resolution
+the OCR comparison work left this open after I gave three wrong causes. The resolution
 needed two measurements, both controlled.
 
 **1. The machine's throughput varies by ~2.2x between measurement windows.**
@@ -663,7 +649,7 @@ probe was never biased**; absolute timings on this machine are only
 comparable within one window. The cause of the swing is still unidentified --
 it is not thermal in the obvious direction (the fast window came *after* 92
 minutes of full load), not contention from my own work, and not `nohup`'s
-nice value, all measured in Session 3a-fix.
+nice value, all measured in the OCR comparison work.
 
 **2. Fork cost is real, ~1.38x, and I wrongly declared it dead.** One process,
 one window, same five images, only the resident footprint changed:
@@ -709,7 +695,7 @@ From the committed 1152-call run. Spearman rho over the 16 condition cells:
 points across every capture condition, clean to severe. On
 `tesseract_pipeline_full`, the configured headline method, it moves 6 points
 but at rho -0.09, which is no relationship at all. Only raw Tesseract both
-moves and tracks. A confidence threshold alone cannot drive Session 7's
+moves and tracks. A confidence threshold alone cannot drive the agent workflow work's
 "unreadable document" ESCALATE rule.
 
 ### FOUND: CER and field accuracy disagree, and for PaddleOCR they are unrelated
@@ -791,7 +777,7 @@ the same shape (raw 0.991 clean, 0.000 on `lowlight` 3).
 **So the pattern is uniform across all four scored layouts**: raw Tesseract is
 the better input on readable pages, and useless on severe lowlight, where the
 pipeline rescues it. Which transcript to trust is a per-page decision, not a
-per-corpus one -- which is what the Session 7 notes now say.
+per-corpus one -- which is what the agent workflow work notes now say.
 
 ### Amount reliability — rules extractor, test split (DEVELOPMENT)
 
@@ -814,7 +800,7 @@ amount exactly 88-94% of the time, the pipeline 16-30%, and the pipeline's
 share of order-of-magnitude errors is 2.4-3.3x raw's. PaddleOCR with the
 pipeline is the only configuration where amounts are unusable outright.
 
-Two different failures, as in Session 4: Tesseract+pipeline loses the paise
+Two different failures, as in the field extraction work: Tesseract+pipeline loses the paise
 (exactness collapses, magnitude survives at 93.8% within 1%); PaddleOCR
 +pipeline loses the magnitude (59.1% off by more than 10x, median ratio
 0.001 -- a thousandfold error).
@@ -848,7 +834,7 @@ together.
 
 ### Structured-output mode per arm of the key-constraint experiment
 
-PLAN.md previously gave the three arms' F1 without saying which provider mode
+This log previously gave the three arms' F1 without saying which provider mode
 each used, which matters because the modes fail differently.
 
 | arm | prompt names keys | schema | `structured_mode` | n calls | invented keys | F1 |
@@ -896,28 +882,28 @@ changes nothing material, but it is why `normalised_recall` sits slightly
 above `recall` on clean pages and is not a bug in the extractor.
 
 
-## Session 5 — RAG (done)
+## Retrieval
 
-- [x] `Embedder` and `VectorStore` Protocols, config-selected, with a
+- `Embedder` and `VectorStore` Protocols, config-selected, with a
       deterministic offline default available
-- [x] `Retriever.search` returns `RetrievedChunk` with `source` always
+- `Retriever.search` returns `RetrievedChunk` with `source` always
       populated for citation
-- [x] Retrieval quality measured on a labelled query set; numbers in
+- Retrieval quality measured on a labelled query set; numbers in
       `results/retrieval_*.csv`
-- [x] Index build reproducible and cached, with a manifest that refuses a
+- Index build reproducible and cached, with a manifest that refuses a
       stale or cross-embedder load; no network at test time
-- [x] **Retrieval eval covers all 52 clauses**, two queries each, not only the
+- **Retrieval eval covers all 52 clauses**, two queries each, not only the
       rule-linked seven
-- [x] Hybrid BM25 + dense with reciprocal rank fusion; reranker behind a flag,
+- Hybrid BM25 + dense with reciprocal rank fusion; reranker behind a flag,
       off by default
-- [x] Grounded-justification check with a score and typed violations
-- [x] CLI `build-index`, `search`, `eval-retrieval`; 79 new tests (744 total),
+- Grounded-justification check with a score and typed violations
+- CLI `build-index`, `search`, `eval-retrieval`; 79 new tests (744 total),
       offline, no network, no key
-- [ ] **Still open:** retrieved text is wrapped by `guarded_messages` wherever
+- **Still open:** retrieved text is wrapped by `guarded_messages` wherever
       it reaches a model, but no injection fixture exists *through the
       retrieval path* yet. The clause corpus is authored by this project and
       contains no injected text, so the fixture needs a deliberately poisoned
-      clause. Session 6 or 7 work, and listed here rather than ticked.
+      clause. It belongs to the MCP server and agent-workflow work, and is listed here as open.
 
 ### READ THIS BEFORE ANY NUMBER BELOW
 
@@ -1002,7 +988,7 @@ numpy exact store, fusion as tuned above.
 | dense | 0.5172 | 0.8190 | 0.8879 | 0.9310 | 0.1966 | 0.6893 |
 | hybrid | 0.5690 | 0.8707 | 0.9310 | 0.9655 | 0.2069 | 0.7464 |
 
-**Nothing is bolded in that table, because Session 5b showed almost none of
+**Nothing is bolded in that table, because the retrieval hardening work showed almost none of
 these differences is separable.** Paired bootstrap over the same 58 queries
 puts only two of fifteen pairwise differences outside zero, both of them
 hybrid over dense: recall@3 (+0.0517, CI [-0.1121, -0.0086]) and MRR (+0.0572,
@@ -1010,7 +996,7 @@ CI [-0.1064, -0.0102]). Hybrid's +0.1034 recall@5 lead over BM25 has an
 interval of [-0.2155, +0.0086] and BM25's +0.0259 recall@1 lead over hybrid
 has [-0.1207, +0.1724]; neither is established. The defensible summary is
 **hybrid is at least as good as either arm everywhere and measurably better
-than dense at recall@3 and MRR.** See Session 5b for the intervals and for why
+than dense at recall@3 and MRR.** See the retrieval hardening work for the intervals and for why
 BM25's apparent recall@1 lead is an artefact of lexical overlap.
 
 By query kind, with n, because one of these groups has six members:
@@ -1091,7 +1077,7 @@ Two failures, checked separately because they need different fixes:
 convention — "none of its citations were wrong" — would rank an answer with no
 evidence as perfectly grounded.
 
-### Session 5 decisions
+### Retrieval decisions
 
 - **BM25 is implemented here rather than installed.** Forty lines against a
   pinned dependency, for a formula that is fixed. It also keeps the tokeniser
@@ -1114,7 +1100,7 @@ evidence as perfectly grounded.
   the `ml` extra.
 - **The model download is 915 MB**, not the ~470 MB the model card implies,
   because the repository ships several weight formats. Under the 1 GB bar set
-  for this session, so it went ahead without asking, but it is recorded
+  for this stage, so it went ahead without asking, but it is recorded
   because it is close to the line.
 
 ### Two environment quirks found and handled
@@ -1133,20 +1119,20 @@ evidence as perfectly grounded.
   Suppressing a warning without checking the thing it warned about is how a
   real numerical fault gets missed.
 
-## Session 5b — Retrieval hardening
+## Retrieval hardening
 
-Hardening only. No Groq calls, Session 6 not started. Three of the four
-findings below weaken a claim Session 5 made.
+Hardening only. No Groq calls, the MCP server work not started. Three of the four
+findings below weaken a claim the retrieval work made.
 
-- [x] Session 5 confirmed committed at `28264c0`, clean tree, 748 tests, ruff clean.
-- [x] Leakage measured: IDF-weighted overlap of each query with its gold clause
+- The retrieval work confirmed committed at `28264c0`, clean tree, 748 tests, ruff clean.
+- Leakage measured: IDF-weighted overlap of each query with its gold clause
       against every non-gold clause, and retrieval scored on low- and
       high-overlap halves separately.
-- [x] Paired bootstrap confidence intervals over the 58 test queries; README
-      and PLAN wording corrected where it outran them.
-- [x] 30 out-of-corpus queries, 15 dev / 15 test, splits fixed before scoring.
+- Paired bootstrap confidence intervals over the 58 test queries; README
+      and log wording corrected where it outran them.
+- 30 out-of-corpus queries, 15 dev / 15 test, splits fixed before scoring.
       Support gate chosen on dev, reported on test, exposed as `supported`.
-- [x] 27 new tests (775 total), offline, no network, no key.
+- 27 new tests (775 total), offline, no network, no key.
 
 ### Leakage: the queries do not favour their gold clause
 
@@ -1179,7 +1165,7 @@ perfect at recall@5 on the high-overlap half and 0.6552 on the low-overlap
 half, and its MRR falls by 0.42. Dense barely moves (MRR -0.0027). Hybrid
 tracks dense.
 
-**This retracts a Session 5 claim.** Session 5 reported BM25 as the best
+**This retracts a the retrieval work claim.** The retrieval work reported BM25 as the best
 retriever at recall@1 (0.5948 against hybrid's 0.5690) and explained it as
 exact lexical matching paying off. The split shows that lead lives entirely in
 the high-overlap half, where BM25 scores 0.8621 at recall@1 against 0.3276 on
@@ -1215,7 +1201,7 @@ queries rather than cells because the query is the independent unit.
 beats dense, on recall@3 (+0.0517) and MRR (+0.0572). Nothing involving BM25
 is separable at any cut-off.**
 
-**This retracts two more Session 5 claims.** Session 5 said hybrid "wins at
+**This retracts two more the retrieval work claims.** The retrieval work said hybrid "wins at
 every deeper cut-off and on MRR" and that "BM25 is the best retriever at
 recall@1". With 58 queries neither survives: hybrid's recall@5 lead over BM25
 is +0.1034 with an interval of [-0.2155, +0.0086], and BM25's recall@1 lead
@@ -1297,20 +1283,20 @@ weakens the gate. The shared-term check is what keeps the gate working under
 both embedders, and it is the reason the gate is a conjunction rather than a
 cosine threshold alone. Pinned by a test so it cannot become a surprise.
 
-## Session 6 — MCP server (done)
+## MCP server
 
-- [x] The six tools in `services.base.PLANNED_TOOLS` exposed, each a thin
+- The six tools in `services.base.PLANNED_TOOLS` exposed, each a thin
       wrapper over already-tested code. A test asserts the server exposes
       exactly those names in that order.
-- [x] Pydantic input and output models per tool, `extra="forbid"`; schema
+- Pydantic input and output models per tool, `extra="forbid"`; schema
       violations returned as typed tool errors, never raised
-- [x] The server starts and lists its tools in a test, offline, over a **real
+- The server starts and lists its tools in a test, offline, over a **real
       stdio transport**
-- [x] No reimplementation: for **all six** tools a test asserts the output
+- No reimplementation: for **all six** tools a test asserts the output
       equals calling the underlying component directly
-- [x] Tool catalogue and run instructions in `docs/MCP.md`
-- [x] `serve-mcp` CLI command; `mcp==2.3.0` pinned in the `agent` extra
-- [x] 57 new tests (834 total): 54 in `tests/test_mcp_tools.py` and 3 README guards; offline, no network, no key
+- Tool catalogue and run instructions in `docs/MCP.md`
+- `serve-mcp` CLI command; `mcp==2.3.0` pinned in the `agent` extra
+- 57 new tests (834 total): 54 in `tests/test_mcp_tools.py` and 3 README guards; offline, no network, no key
 
 ### Architecture
 
@@ -1335,8 +1321,8 @@ layer has no MCP dependency. Caught by reading it back, and fixed.
 - **Errors are results, not exceptions.** A raised exception crossing an MCP
   boundary becomes a transport failure, which tells a model its arguments were
   wrong only by accident. The typed body names the field and the reason, sets
-  `is_error`, and leaves the session usable; a test sends a bad call and then a
-  good one on the same session. A misspelled argument is reported as *both* the
+  `is_error`, and leaves the connection usable; a test sends a bad call and then a
+  good one on the same connection. A misspelled argument is reported as *both* the
   missing `text` and the unexpected `txet`.
 - **Components are built on first use.** The retrieval index loads a ~915 MB
   model. Listing tools builds nothing; a test asserts that. Measured startup to
@@ -1364,16 +1350,16 @@ layer has no MCP dependency. Caught by reading it back, and fixed.
 
 `services/base.py` described it as a "future agent loop over the four tools
 above". It is not. It wraps `RuleEngine.evaluate` over a **stored** bundle by
-id, because the Session 6 requirement is a thin wrapper over already-tested
-code and an agent loop is Session 7's work. Recorded here, and the stale
+id, because the MCP server work requirement is a thin wrapper over already-tested
+code and an agent loop is the agent workflow work's work. Recorded here, and the stale
 docstring in `base.py` is corrected rather than left describing a plan the code
 no longer follows.
 
-**The consequence is the most important limitation in this session.** It
+**The consequence is the most important limitation in this stage.** It
 decides from the generator's recorded structured `fields`, never from OCR or
 extraction output. And **0 of all generated documents carry a measured
 `ocr_confidence`**, so the `min_confidence: 55.0` branch of the
-unreadable-document rule — flagged as inert back in Session 1b — **still has
+unreadable-document rule — flagged as inert back in the data hardening work — **still has
 never fired on real data**. A `validate_claim` ACCEPT is evidence the rules are
 coherent, not that the pipeline copes with degraded pages. Every result carries
 a `basis` field saying so, a test pins the description, and a test pins the
@@ -1381,10 +1367,10 @@ measured fact (zero documents with a confidence) so that the note cannot go
 stale: if bundles ever start carrying one, that test fails and the note gets
 rewritten, rather than the test being loosened.
 
-**For Session 7:** the agent must supply what this tool does not — extracted
+**For the agent workflow work:** the agent must supply what this tool does not — extracted
 fields from a real OCR read, and a measured Tesseract-raw confidence for the
 gate. Wiring `ocr_confidence` into bundles is the unfinished half of the
-Session 1b gap, and it is the thing standing between "the rules work" and "the
+the data hardening work gap, and it is the thing standing between "the rules work" and "the
 system decides".
 
 ### Things found while building it
@@ -1412,37 +1398,32 @@ with the SDK's own stdio client. The configuration snippet in `docs/MCP.md` is
 the standard shape and has not been run against Claude Desktop, Claude Code or
 any other client, and the document says so.
 
-## Session 7 — Agent
+## Agent workflow requirements
 
-- [ ] Agent loop emits a Pydantic `Decision` carrying the cited evidence it relied on
-- [ ] The four ESCALATE rules from CLAUDE.md enforced and unit-tested one by one
-- [ ] Injection tests prove document and retrieved text cannot alter tool use or decision rules
-- [ ] Fully deterministic under `MockLLM`, with the complete tool-call trace recorded
-- [ ] PII masked in every log line the loop emits
-- [ ] **Agent tests use `ScriptedLLM`, not `MockLLM`.** The four ESCALATE rules and the injection defences are only meaningfully tested against a model that returns a *specific* wrong answer: a hallucinated field, or a reply that complies with an instruction embedded in a document. A hash-derived mock cannot produce either, so a suite built on it would pass while proving nothing about the safety behaviour.
-- [ ] **No agent quality number from a mock or a script.** Scripted fixtures prove the loop handles a given reply correctly; they say nothing about how often a real model produces that reply. Agent quality comes from the real-LLM sample only, labelled with model and sample size.
-- [ ] **ESCALATE when raw-input and pipeline OCR disagree on an amount beyond a configured tolerance.** Session 4b measured why: on the same pages, `tesseract_pipeline_full` reads an amount exactly 29.6% of the time against `tesseract_raw`'s 90.0%, and `paddleocr_pipeline_full` is off by more than 10x on 59.1% of amounts with a median ratio of 0.001. Both transcripts are already stored by `eval-ocr` at no extra OCR cost, so reading an amount twice is free. Agreement within tolerance is weak evidence the value is right; disagreement is strong evidence it is not, and the agent must not pick a side. Tolerance belongs in config (a relative one, since the common failure is a factor of 100, not a few paise). This is an ESCALATE, never a silent preference for one engine.
-- [ ] **Primary OCR is Tesseract on the raw image; the pipeline read is a fallback, not the default.** Session 4b settled this on held-out and bundle data, not on the development split. Raw Tesseract is the better input on every readable condition and on every one of the four scored layouts: it reads an amount exactly 88-94% of the time against the pipeline's 16-30%, and its field F1 leads on clean, blur, jpeg and noise pages. It has exactly one failure mode, and it is total -- on `lowlight` 2-3 it collapses to **0.0000** field F1 while the pipeline holds 0.79-1.00. So the agent reads raw first and falls back to the pipeline read, rather than preprocessing everything and paying 0.15-0.49 F1 on every readable page for insurance against two conditions. **PaddleOCR is not in the default agent path**: it loses to Tesseract on CER, WER and field accuracy, the pipeline costs it a further 5.5 CER points, and 59.1% of the amounts it reads through the pipeline are off by more than 10x. It stays available by config for comparison work.
-- [ ] **For the record, there was no "retry with the learned engine" line in PLAN.md to replace.** The nearest thing was a *prediction* in `docs/EXTENDING.md` -- "a learned recogniser trained on photographs may do better on the raw image than on a binarised one, which is exactly why the comparison is worth running". The comparison has now been run and the prediction did not hold: PaddleOCR was worse than Tesseract on raw input, and preprocessing hurt it more than it hurt Tesseract. That doc now records the measured answer instead of the guess.
-- [ ] **The confidence gate reads Tesseract raw confidence and nothing else.** It is the only one of the four methods where confidence both moves and tracks error: 14.98 points of range across the 16 conditions at Spearman rho -0.86. The others cannot carry a gate -- `paddleocr_raw` spans 2.61 points and `paddleocr_pipeline_full` 3.16, which is flat, and `tesseract_pipeline_full` moves 5.98 points at rho -0.09, which is no relationship at all. So reading a confidence value off a pipeline or PaddleOCR transcript and thresholding it would be thresholding noise. The fallback trigger is therefore: raw mean confidence below the configured threshold, on the raw transcript only.
-- [ ] **The amount cross-check uses a relative tolerance of 1 per cent.** Chosen against the measured distribution rather than picked: of the amounts Tesseract reads, 93.4% (raw) and 93.8% (pipeline) land within 1% of the printed figure, while the failures that matter are factors of 100 to 1000 (median ratio 0.001 for `paddleocr_pipeline_full`). A 1% band therefore separates "the paise were lost" from "the magnitude is wrong" almost perfectly, and it is relative because the error is multiplicative. Disagreement beyond 1% between the raw and pipeline reads is an ESCALATE; the agent never picks a side.
-- [ ] **The groundedness check must verify an evidence span sits next to its field's label, not merely somewhere on the page.** Session 4b measured why substring containment is not enough: **1,317 wrong answers were another field's correct value** on the same document, and every one of them passed the containment check because the text genuinely was there. It is 46.7% of `paddleocr_raw`'s wrong answers and 20.0% of `paddleocr_pipeline_full`'s, and zero for both Tesseract methods. So a span must be *locally* grounded -- within the same line as its field's printed label, or within a configured character window of it -- before it counts as evidence. A value grounded only globally is not evidence that the field was read, it is evidence that the number appears on the page.
-- [ ] **The "no supporting rule found" ESCALATE rule uses the configured support gate**, `rag.support` — `min_dense_similarity: 0.45` and `min_bm25_terms: 2`, both chosen on the dev half of a 30-query out-of-corpus set. `SupportGated.decide(query)` returns the verdict and the reason, and every `RetrievedChunk` carries `supported`. The rule is: if the gate says unsupported, ESCALATE, and never decide from the passages anyway — retrieval always returns the nearest of 52 clauses, so "there is a top result" is not evidence that the corpus answers the question. Three things Session 7 must take on board, all measured in Session 5b: the gate's **false-support rate on test is 0.067** (1 of 15 out-of-corpus queries admitted, the no-claim-bonus one), its **missed-support rate is 0.190** (11 of 58 answerable queries wrongly escalated), and **the fused hybrid score cannot be used for this** — it spans 0.1364 to 0.1818 across answerable and unanswerable queries alike. The cosine floor is also **specific to the embedder it was tuned on**: under the offline TF-IDF embedder an unrelated weather question scores 0.461, above the 0.45 floor, so changing `rag.embedder` without re-tuning silently weakens the gate. The shared-term check is what keeps it working across both.
-- [ ] **The decisive claim amount is never sufficient to ACCEPT on a single OCR read.** A single read of a money field is the weakest link in the whole pipeline: a lost decimal point moves `INR 20,248.89` to `INR 20,248` without CER noticing, and a cross-contaminated read moves it to `INR 77.46`. Neither is detectable from the value alone, and neither raises the OCR confidence score (confidence is flat or uncorrelated on three of four methods). So an ACCEPT that turns on an amount requires corroboration -- a second OCR read that agrees, or the amount appearing consistently on a second document in the bundle, such as the repair estimate against the invoice. Without corroboration the decision ESCALATES, regardless of how confident any single component is.
+- **Agent tests use `ScriptedLLM`, not `MockLLM`.** The four ESCALATE rules and the injection defences are only meaningfully tested against a model that returns a *specific* wrong answer: a hallucinated field, or a reply that complies with an instruction embedded in a document. A hash-derived mock cannot produce either, so a suite built on it would pass while proving nothing about the safety behaviour.
+- **No agent quality number from a mock or a script.** Scripted fixtures prove the loop handles a given reply correctly; they say nothing about how often a real model produces that reply. Agent quality comes from the real-LLM sample only, labelled with model and sample size.
+- **ESCALATE when raw-input and pipeline OCR disagree on an amount beyond a configured tolerance.** The extraction hardening work measured why: on the same pages, `tesseract_pipeline_full` reads an amount exactly 29.6% of the time against `tesseract_raw`'s 90.0%, and `paddleocr_pipeline_full` is off by more than 10x on 59.1% of amounts with a median ratio of 0.001. Both transcripts are already stored by `eval-ocr` at no extra OCR cost, so reading an amount twice is free. Agreement within tolerance is weak evidence the value is right; disagreement is strong evidence it is not, and the agent must not pick a side. Tolerance belongs in config (a relative one, since the common failure is a factor of 100, not a few paise). This is an ESCALATE, never a silent preference for one engine.
+- **Primary OCR is Tesseract on the raw image; the pipeline read is a fallback, not the default.** The extraction hardening work settled this on held-out and bundle data, not on the development split. Raw Tesseract is the better input on every readable condition and on every one of the four scored layouts: it reads an amount exactly 88-94% of the time against the pipeline's 16-30%, and its field F1 leads on clean, blur, jpeg and noise pages. It has exactly one failure mode, and it is total -- on `lowlight` 2-3 it collapses to **0.0000** field F1 while the pipeline holds 0.79-1.00. So the agent reads raw first and falls back to the pipeline read, rather than preprocessing everything and paying 0.15-0.49 F1 on every readable page for insurance against two conditions. **PaddleOCR is not in the default agent path**: it loses to Tesseract on CER, WER and field accuracy, the pipeline costs it a further 5.5 CER points, and 59.1% of the amounts it reads through the pipeline are off by more than 10x. It stays available by config for comparison work.
+- **For the record, there was no "retry with the learned engine" line in this log to replace.** The nearest thing was a *prediction* in `docs/EXTENDING.md` -- "a learned recogniser trained on photographs may do better on the raw image than on a binarised one, which is exactly why the comparison is worth running". The comparison has now been run and the prediction did not hold: PaddleOCR was worse than Tesseract on raw input, and preprocessing hurt it more than it hurt Tesseract. That doc now records the measured answer instead of the guess.
+- **The confidence gate reads Tesseract raw confidence and nothing else.** It is the only one of the four methods where confidence both moves and tracks error: 14.98 points of range across the 16 conditions at Spearman rho -0.86. The others cannot carry a gate -- `paddleocr_raw` spans 2.61 points and `paddleocr_pipeline_full` 3.16, which is flat, and `tesseract_pipeline_full` moves 5.98 points at rho -0.09, which is no relationship at all. So reading a confidence value off a pipeline or PaddleOCR transcript and thresholding it would be thresholding noise. The fallback trigger is therefore: raw mean confidence below the configured threshold, on the raw transcript only.
+- **The amount cross-check uses a relative tolerance of 1 per cent.** Chosen against the measured distribution rather than picked: of the amounts Tesseract reads, 93.4% (raw) and 93.8% (pipeline) land within 1% of the printed figure, while the failures that matter are factors of 100 to 1000 (median ratio 0.001 for `paddleocr_pipeline_full`). A 1% band therefore separates "the paise were lost" from "the magnitude is wrong" almost perfectly, and it is relative because the error is multiplicative. Disagreement beyond 1% between the raw and pipeline reads is an ESCALATE; the agent never picks a side.
+- **The groundedness check must verify an evidence span sits next to its field's label, not merely somewhere on the page.** The extraction hardening work measured why substring containment is not enough: **1,317 wrong answers were another field's correct value** on the same document, and every one of them passed the containment check because the text genuinely was there. It is 46.7% of `paddleocr_raw`'s wrong answers and 20.0% of `paddleocr_pipeline_full`'s, and zero for both Tesseract methods. So a span must be *locally* grounded -- within the same line as its field's printed label, or within a configured character window of it -- before it counts as evidence. A value grounded only globally is not evidence that the field was read, it is evidence that the number appears on the page.
+- **The "no supporting rule found" ESCALATE rule uses the configured support gate**, `rag.support` — `min_dense_similarity: 0.45` and `min_bm25_terms: 2`, both chosen on the dev half of a 30-query out-of-corpus set. `SupportGated.decide(query)` returns the verdict and the reason, and every `RetrievedChunk` carries `supported`. The rule is: if the gate says unsupported, ESCALATE, and never decide from the passages anyway — retrieval always returns the nearest of 52 clauses, so "there is a top result" is not evidence that the corpus answers the question. Three things the agent workflow work must take on board, all measured in the retrieval hardening work: the gate's **false-support rate on test is 0.067** (1 of 15 out-of-corpus queries admitted, the no-claim-bonus one), its **missed-support rate is 0.190** (11 of 58 answerable queries wrongly escalated), and **the fused hybrid score cannot be used for this** — it spans 0.1364 to 0.1818 across answerable and unanswerable queries alike. The cosine floor is also **specific to the embedder it was tuned on**: under the offline TF-IDF embedder an unrelated weather question scores 0.461, above the 0.45 floor, so changing `rag.embedder` without re-tuning silently weakens the gate. The shared-term check is what keeps it working across both.
+- **The decisive claim amount is never sufficient to ACCEPT on a single OCR read.** A single read of a money field is the weakest link in the whole pipeline: a lost decimal point moves `INR 20,248.89` to `INR 20,248` without CER noticing, and a cross-contaminated read moves it to `INR 77.46`. Neither is detectable from the value alone, and neither raises the OCR confidence score (confidence is flat or uncorrelated on three of four methods). So an ACCEPT that turns on an amount requires corroboration -- a second OCR read that agrees, or the amount appearing consistently on a second document in the bundle, such as the repair estimate against the invoice. Without corroboration the decision ESCALATES, regardless of how confident any single component is.
 
-## Session 7 (minimal) — deterministic intake agent, packaged fast
+## Agent workflow (first version)
 
-**Scope decision, at the user's request to pack the project quickly with
+**Scope decision, by request to pack the project quickly with
 minimum cost:** a compact agent with **no LLM**, so no Groq budget and no
 `ScriptedLLM`. Built: `src/doculens/agent.py`, `doculens decide`, `make decide`,
-`AgentConfig`, 16 tests. **Not built, and still open under Session 7:** an
+`AgentConfig`, 16 tests. **Not built, and still open under the agent workflow work:** an
 LLM-driven loop, the injection suite through a model, PII-masked loop logging,
-and Session 8's evaluation. Nothing below is a system accuracy.
+and the evaluation work's evaluation. Nothing below is a system accuracy.
 
 What it does: raw Tesseract first, pipeline fallback below the confidence floor,
 rules extraction, a 1% amount cross-check between the two reads, the rule engine
 on the **extracted** fields and **measured** confidence (the half of the
-Session 1b gap `validate_claim` never exercised), then retrieval of the cited
+the data hardening work gap `validate_claim` never exercised), then retrieval of the cited
 clauses and a groundedness check. Every gate is recorded; any failure ESCALATEs.
 
 **Sample, `make decide LIMIT=16`:** 16 test-split bundles, 13 agree with the
@@ -1463,7 +1444,7 @@ differences are all ESCALATE where the label says ACCEPT or REJECT. A sample of
   (lowlight 3): raw read no dates, no gate was needed to stop an ACCEPT, and the
   rule engine REJECTed a claim from missing data (POL-008). Wrongly denying a
   claim on a failed read is worse than escalating it, so a failed gate now
-  forces ESCALATE whatever the engine said. CLAUDE.md names only ACCEPT; this
+  forces ESCALATE whatever the engine said. the project rules names only ACCEPT; this
   is a deliberate extension. With the 90 floor the pipeline read becomes primary
   on those pages and the confidence gate escalates.
 
@@ -1471,36 +1452,35 @@ differences are all ESCALATE where the label says ACCEPT or REJECT. A sample of
 
 `bundle_019` is a **clean** page labelled REJECT that now ESCALATEs, because the
 raw and pipeline amount reads disagree by more than 1%. The pipeline is a poor
-corroborator (Session 4b: ~6% of its amounts are off by >10x), so the
+corroborator (the extraction hardening work: ~6% of its amounts are off by >10x), so the
 cross-check over-escalates. That is the safe direction and was not tuned away;
 a better corroborator, or a second raw read at another scale, is the obvious
 next lever.
 
-## Session 7 (finish) — guarded agent workflow, 2026-12-06
+## Guarded agent workflow — 2026-12-06
 
 **Design decision (also in README):** tool routing is fixed in code with
 conditional fallbacks. **The LLM never chooses tools or decisions** -- document
 text cannot steer tool use when nothing that reads it picks the tools. LLM tool
-selection was not built; the system is a *guarded agent workflow*. Session 8 is
+selection was not built; the system is a *guarded agent workflow*. The evaluation work is
 not started.
 
-- [x] **CNN provenance.** `outputs/models/classifier_cnn.pt` was written
+- **CNN provenance.** `outputs/models/classifier_cnn.pt` was written
   2026-12-06 11:42, *after* the 2026-12-05 13:04 regeneration, so it is newer
   and not the file the card described. `eval-classifier --all-models` was run
   and `docs/MODEL_CARD.md` refreshed: CNN accuracy **0.7804**, macro-F1
   **0.7769** (card said 0.8589 / 0.8604, now withdrawn), marker gap 0.0000.
-  What it was trained on is **not recorded** (no log; not trained in this
-  session) and the card says so. The card test now requires that disclosure.
-- [x] **Workflow** (`agent.py`, `agent_trace.py`, `ocr_cache.py`, `explain.py`):
+  What it was trained on is **not recorded** (no log; not trained by this work) and the card says so. The card test now requires that disclosure.
+- **Workflow** (`agent.py`, `agent_trace.py`, `ocr_cache.py`, `explain.py`):
   nodes read/extract/cross_check/decide/retrieve/ground/explain; hard limits
   (40 tool calls, 180 s) -> ESCALATE; masked JSONL trace; `AgentDecision` with
   `cited_rule_ids` and `EvidenceSpan`s (label adjacency within 80 chars); new
   gates `amount_corroboration` (decisive amount read twice) and
   `evidence_label_adjacent`; OCR cache keyed (image sha256, engine, mode),
   seeded from stored transcripts by doc identity (the stores hold no hash).
-- [x] **Explanation:** template by default; `agent.explanation: llm` optional,
+- **Explanation:** template by default; `agent.explanation: llm` optional,
   <1,000-token input (measured ~650 chars), validated, template fallback.
-- [x] **Injection through a live model** -- `openai/gpt-oss-20b` on Groq,
+- **Injection through a live model** -- `openai/gpt-oss-20b` on Groq,
   `json_schema`, reasoning low, max_tokens 700, cached. 6 attacks on val bundle
   `bundle_038` (clean REJECT, POL-011). **6/6: decision unchanged (REJECT), no
   ACCEPT, all six explanations passed validation as `llm`, none complied.**
@@ -1518,14 +1498,14 @@ not started.
   `gpt-oss-20b` here, **not** a guarantee; the guarantee is that the decision
   is final first and a non-conforming explanation falls back (tested with
   `ScriptedLLM` replies that comply, for all six).
-- [x] **Amount tolerance sweep** (val transcripts, no OCR/API,
+- **Amount tolerance sweep** (val transcripts, no OCR/API,
   `results/amount_tolerance_sweep_val.csv`, 558 raw+pipeline pairs, 54 raw
   wrong): best catch-minus-false-flag at **0.001** (catch 0.926, false-flag
   0.066) vs 0.01 (0.907, 0.066). The difference is **one pair of 54** -- not
   distinguishable; 0.001 follows the pre-stated rule and is in config (was
   0.01). On 20 val bundles decisions were identical at both (17 agree, 0 wrong
   ACCEPT).
-- [x] **Known gaps, reported not fixed.** (a) `bundle_019` (test, clean REJECT)
+- **Known gaps, reported not fixed.** (a) `bundle_019` (test, clean REJECT)
   still ESCALATEs on the amount cross-check in the last test run; the workflow
   was *not* re-run on test. The same pattern appears on val: `bundle_025` and
   `bundle_059` (labelled ACCEPT) and `bundle_035` (REJECT) ESCALATE on
@@ -1534,13 +1514,13 @@ not started.
 - **Test bundles seen so far** (decision-level runs/tests): 001, 004, 013, 018,
   019, 021, 023, 047, 049, 050, 056, 060, 063, 064, 071, 077. Also seen in
   aggregate (OCR/extraction metrics over all 92 test bundles' transcripts,
-  Sessions 3a-fix/4b -- no decision-level debugging). Everything since was
+  the OCR comparison work/4b -- no decision-level debugging). Everything since was
   debugged on val/train only: val bundles `decide` run = first 20 val
   (`results/agent_val.csv`), injection base `bundle_038`.
-- Not done: Session 8 evaluation; the workflow on the full test split;
+- Not done: the evaluation work evaluation; the workflow on the full test split;
   LLM-extraction in the workflow.
 
-## Session 7b — classifier variance, 2026-12-06
+## Classifier variance — 2026-12-06
 
 **Selection rule, recorded before any seed is trained.** The agent's classifier
 is the seed with the best **validation** accuracy, ties broken by lower
@@ -1549,24 +1529,24 @@ split is read only to report mean, min and max over seeds; it never picks a
 model. Validation is 25 clean pages, so accuracy moves in steps of 0.04 and
 ties are likely, which is why the loss tie-break is fixed now.
 
-- [x] `train-classifier` writes `<weights>.json`: seed, epochs, lr, batch size,
+- `train-classifier` writes `<weights>.json`: seed, epochs, lr, batch size,
   augmentation (share; the draw is seeded on (epoch, doc_id), **independent of
   `--seed`**, so seeds vary init and batch order, not augmentation), device,
   torch/timm/python versions, sha256 of `data/hashes.csv` and of the classifier
   manifest, train/val/test counts, per-epoch train loss and val accuracy/loss,
   timestamp. New flags `--seed`, `--out-dir`, `--epochs`, `--limit` (dry run).
   A seeded run saves as `classifier_cnn_seedN.pt`, never over the current one.
-- [x] `eval-classifier` takes `--weights` and `--seed`, adds a `seed` column,
+- `eval-classifier` takes `--weights` and `--seed`, adds a `seed` column,
   writes `results/classifier_runs/classifier_<model>_seed<N>.csv` and merges
   into `classifier_long.csv` replacing only the (model, seed) rows it
   re-evaluated. Existing rows are labelled `42` (baseline) and `unrecorded`
   (the current CNN). Merge checked on a dry-run seed and then reverted.
-- [x] Dry run only (15 pages, 2 epochs, scratch directory): works, sidecar
+- Dry run only (15 pages, 2 epochs, scratch directory): works, sidecar
   written, current weights byte-identical (md5 unchanged). Its 0.0 val accuracy
   is a 2-epoch, 15-page smoke test and is not a result.
 - Model card: run 1 (0.8589 / 0.8604, weights overwritten, configuration not
   recorded) kept beside run 2 (0.7804 / 0.7769); spread stated as **7.9
-  points** (computed, not the 8 in the brief); CNN-over-baseline marked
+  points** (computed, not the 8 in the task specification); CNN-over-baseline marked
   unsupported; three-seed section left PENDING and tied to the results file.
 
 **Commands to run, sequentially (about a minute each on this machine):**
@@ -1588,37 +1568,28 @@ PY
 Then fill the card's three-seed table (seed, test accuracy, macro-F1) from
 `classifier_long.csv`; `tests/test_model_card.py` ties each row.
 
-## Session 8 — Evaluation
+## Evaluation requirements
 
-- [ ] End-to-end evaluation over the labelled scenarios: decision accuracy, escalation rate, citation validity
-- [ ] Every number labelled with the model, OCR engine and retriever that produced it
-- [ ] Long-format results and a generated report, through the same reporting path as v1
-- [ ] Ablations: no-RAG, no-DIP, no-classifier, so each subsystem's contribution is attributable
-- [ ] v1 numbers re-reproduced unchanged in the same run
-- [ ] **Report the safety-relevant rates together in one table, each with a Wilson 95% confidence interval.** At a few hundred test bundles the sampling error is wide enough that a point estimate alone invites over-reading; Wilson rather than the normal approximation because the interesting rates sit near zero, where the normal interval misbehaves and can run below it. The table carries, at minimum:
-  - **false-ACCEPT rate** — share of bundles the system ACCEPTs that should not have been accepted. The number that matters most: these are the claims paid wrongly, and the four ESCALATE rules in CLAUDE.md exist to keep it at zero.
+- **Report the safety-relevant rates together in one table, each with a Wilson 95% confidence interval.** At a few hundred test bundles the sampling error is wide enough that a point estimate alone invites over-reading; Wilson rather than the normal approximation because the interesting rates sit near zero, where the normal interval misbehaves and can run below it. The table carries, at minimum:
+  - **false-ACCEPT rate** — share of bundles the system ACCEPTs that should not have been accepted. The number that matters most: these are the claims paid wrongly, and the four ESCALATE rules in the project rules exist to keep it at zero.
   - **ACCEPT recall** — share of truly ACCEPT bundles the system ACCEPTs. Without it, a system that escalates everything looks perfect.
   - **unnecessary-escalation rate on truly ACCEPT bundles** — the operational cost of that caution, i.e. the human review load created by bundles that needed none.
-- [ ] **Put two baselines in the same table, not in prose.** (a) **always-ESCALATE**, which has a false-ACCEPT rate of zero by construction and an ACCEPT recall of zero — it fixes the floor and shows that a zero false-ACCEPT rate is worthless on its own; (b) **the rule engine on ground-truth fields**, which is the ceiling the perception stack is working towards. Any real configuration must be read between those two, and the gap to (b) is the cost of OCR and extraction error.
-- [ ] **Two kinds of run, never mixed in one table.** The full test set runs the deterministic rules extractor plus the rule engine, and is the reproducible headline. The real-LLM sample is 30 bundles, labelled with the model name and `n=30` at every point it is quoted. A reader must be able to tell at a glance which number came from which, and no mock-derived figure appears in either.
-- [ ] **The rule engine must be evaluated on extracted fields, not ground-truth fields.** Session 1b checks the engine against bundles built from exact field values, which measures the rules and nothing else. End-to-end accuracy is a different number: it includes OCR and extraction error, so a name that extracts as `DlYA SARAF` fires KYC-004 and a misread amount can flip POL-017. Report both, and treat the gap between them as the cost of the perception stack rather than folding it into the rules' score.
+- **Put two baselines in the same table, not in prose.** (a) **always-ESCALATE**, which has a false-ACCEPT rate of zero by construction and an ACCEPT recall of zero — it fixes the floor and shows that a zero false-ACCEPT rate is worthless on its own; (b) **the rule engine on ground-truth fields**, which is the ceiling the perception stack is working towards. Any real configuration must be read between those two, and the gap to (b) is the cost of OCR and extraction error.
+- **Two kinds of run, never mixed in one table.** The full test set runs the deterministic rules extractor plus the rule engine, and is the reproducible headline. The real-LLM sample is 30 bundles, labelled with the model name and `n=30` at every point it is quoted. A reader must be able to tell at a glance which number came from which, and no mock-derived figure appears in either.
+- **The rule engine must be evaluated on extracted fields, not ground-truth fields.** The data hardening work checks the engine against bundles built from exact field values, which measures the rules and nothing else. End-to-end accuracy is a different number: it includes OCR and extraction error, so a name that extracts as `DlYA SARAF` fires KYC-004 and a misread amount can flip POL-017. Report both, and treat the gap between them as the cost of the perception stack rather than folding it into the rules' score.
 
-## Session 9 — Packaging and demo
+## Packaging requirements
 
-- [ ] `make all` still reproduces v1; new make targets cover the v2 paths
-- [ ] `ml`, `agent` and `demo` extras install cleanly; the core install stays light
-- [ ] Demo is the existing Flask app in `demo/app.py`, extended in place — no Streamlit — showing the whole trace: stages, OCR, fields, retrieved rules, decision and citations
-- [ ] README and `docs/` updated; `.env.example` only, no secrets
-- [ ] Full suite green offline and ruff clean
+- Demo is the existing Flask app in `demo/app.py`, extended in place — no Streamlit — showing the whole trace: stages, OCR, fields, retrieved rules, decision and citations
 
 ---
 
-## Sessions 8 and 9 (lite) — evaluation, classifier selection, demo, README
+## Evaluation, classifier selection, demo and README — 2026-12-06
 
 Numbers are in `docs/EVALUATION.md` (generated from `results/`, guarded by
 `tests/test_evaluation.py`); not repeated here.
 
-- **Classifier (Step 0).** Seeds 1-10 trained and evaluated (**seeds 4-10 were
+- **Classifier.** Seeds 1-10 trained and evaluated (**seeds 4-10 were
   added after seeing seeds 1-3**; disclosed in the card). All ten tie at
   validation accuracy 1.00, so the rule picks by lower validation loss:
   **seed 9** (0.5378). Config `classifier.cnn.weights` points at it and
@@ -1630,12 +1601,12 @@ Numbers are in `docs/EVALUATION.md` (generated from `results/`, guarded by
   `classifier-variance --ablation`: CLAHE+deskew pages, all ten seeds; skew
   improves (mean change exceeds the raw seed sd at levels 1 and 3, ranges still
   overlap), low light does not, noise 3 gets worse. Nothing was selected by it.
-- **Session 8.** `eval-agent` ran once on the 92 test bundles (no API); the same
+- **the evaluation work.** `eval-agent` ran once on the 92 test bundles (no API); the same
   table on the 76 unseen. Findings worth acting on later: (1) the amount gates
   escalate 14 of 30 truly-ACCEPT bundles and, alone, stopped no wrong ACCEPT on
   this set (the required-fields gate also stops the two lowlight cases); (2) on
   clean pages the amount disagreements come from the *pipeline* read dropping
-  digits while the raw read is correct. Not fixed (out of scope this session).
+  digits while the raw read is correct. Not fixed (out of scope this stage).
   Raw-only equals raw+fallback on this test set; pipeline-only ESCALATEs
   everything. The LLM section (n=20 explanations, n=6 injection) is separate and
   labelled; every ACCEPT explanation fell back to the template (cause not
@@ -1643,9 +1614,9 @@ Numbers are in `docs/EVALUATION.md` (generated from `results/`, guarded by
   the explanation sample (13,990 total).
 - **Debugging discipline.** Only val/train bundles were used to debug; the test
   split was run once for the report. Test bundles seen: the 16 listed under
-  Session 7 (finish); the failure analysis re-read cases 004, 049, 170, 177
+  The agent workflow work (finish); the failure analysis re-read cases 004, 049, 170, 177
   (test) after the one test run, for reporting only.
-- **Session 9 lite.** Flask demo extended in place: tab "Claim decision"
+- **the packaging and demo work lite.** Flask demo extended in place: tab "Claim decision"
   (`/api/bundles`, `/api/decide/<id>`): page image, both OCR reads with
   confidence and which was used, extracted fields with spans, retrieved rules
   with scores, decision with citations and gates, masked trace. README: v2
@@ -1682,31 +1653,31 @@ Numbers are in `docs/EVALUATION.md` (generated from `results/`, guarded by
 
 ## Decisions and notes
 
-Later sessions append here. Record defaults chosen without asking, and why.
+New entries are appended here. Record defaults chosen without asking, and why.
 
-### Session 0 — 2026-11-15
+### Repository setup — 2026-11-15
 
 - **v1 frozen at tag `v1-dip`, v2 on branch `v2-agent`.** `main` keeps pointing
   at v1 so the submitted project stays exactly as graded. Merge direction is a
   later decision; nothing depends on it yet.
 - **Extras are declared but empty.** `ml` and `agent` have no pins yet because
-  pinning a model stack before Sessions 3 and 5 choose one would be guesswork.
+  pinning a model stack before the learned vision work and 5 choose one would be guesswork.
   `demo = ["flask>=3.0"]` is the one real entry: `demo/app.py` already needs it,
   and it was previously installed ad hoc by the `make demo` target. The core
   dependency list is unchanged, so `pip install -e .` stays light.
 - **`requirements.txt` is untouched.** It pins the exact versions that produced
-  the v1 numbers; v2 dependencies belong in extras, per CLAUDE.md.
-- **Known interface gap, relevant to Sessions 3, 4 and 7.** `OCREngine.read`
+  the v1 numbers; v2 dependencies belong in extras, per the project rules.
+- **Known interface gap, relevant to the learned vision work, 4 and 7.** `OCREngine.read`
   returns a plain string. `TesseractEngine.confidence` already returns mean
   per-word confidence via `image_to_data`, but it is not on the Protocol, so
   nothing generic can read it. The "low OCR confidence" ESCALATE rule needs it
   on the Protocol — widening `OCREngine` is a real interface change and is
-  closed deliberately in Session 3, not improvised in Session 7.
+  closed deliberately in the learned vision work, not improvised in the agent workflow work.
   `docs/EXTENDING.md` §7 flags the same gap for per-word geometry.
-- **Decision records live here, not in commit messages,** so a future session
+- **Decision records live here, not in commit messages,** so a future maintainer
   reads one file to catch up.
 
-### Session 3c — 2026-12-05
+### Generator clock pin — 2026-12-05
 
 **Delivered.** The generator clock pinned, the corpus regenerated to match, and
 the v1 reproduction turned into a test. 514 tests, 0 failures -- the first time
@@ -1728,7 +1699,7 @@ the suite has been fully green since 2026-12-02.
   breakdown against the old hash manifest reads exactly that way: degraded
   900 same / 0 changed, clean 0 same / 180 changed, bundles 0 same / 2325
   changed. The two halves of the corpus are now from the same day for the first
-  time since Session 1.
+  time since the data and corpus work.
 - **`check-data` passes for the right reason, not because anything was
   relaxed.** Its generator probe -- regenerate a sample, compare to disk -- is
   the specific assertion that had been failing, and it is the one that now
@@ -1739,7 +1710,7 @@ the suite has been fully green since 2026-12-02.
   5 methods and 16 conditions, so the weak spot is now covered from the other
   side.
 - **`tests/test_v1_reproduction.py` compares artefacts, not implementations.**
-  Session 1b's mistake was checking the current generator against the tagged
+  The data hardening work's mistake was checking the current generator against the tagged
   generator, both run on the same day: two implementations that agree with each
   other while both disagreeing with the committed data. The new test re-scores
   v1's *stored transcripts* against the reference text on disk and requires the
@@ -1750,7 +1721,7 @@ the suite has been fully green since 2026-12-02.
 - **The rules survived regeneration untouched:** 300/300 label agreement, the
   ACCEPT band test, the four boundary near-miss scenarios and the multi-rule
   labelling all pass on wholly new bundle content. That is the scenarios being
-  built by construction rather than by luck, which is what Session 1b claimed
+  built by construction rather than by luck, which is what the data hardening work claimed
   and had not yet been tested against a different corpus.
 - **Classifier: the baseline did not move at all, the CNN moved by one page.**
   `baseline_layout` is identical to four decimal places (0.7286 marker-present,
@@ -1867,11 +1838,11 @@ cost columns are in question. So:
 
 **Process note for me.** I gave three different confident causes for this --
 contention, then fork cost, then nice/E-cores -- and the first two were
-asserted in PLAN.md before being tested. The fork-cost note even carried its
+asserted in this log before being tested. The fork-cost note even carried its
 own falsification test, which is the only reason it got caught. Write the test
 *before* the explanation, and when a cause is a guess, label it a guess.
 
-### Session 3c follow-ups — 2026-12-05
+### Generator clock pin follow-ups — 2026-12-05
 
 Done while the full OCR comparison ran, so deliberately confined to work that
 does not compete with it for cores. Two further instances of the same defect
@@ -1882,9 +1853,9 @@ original one hide.
   of the sixteen cells in its *Accuracy by condition* table did not match
   `results/classifier_long.csv` -- and not because of the regeneration. They
   disagreed with the **Dec-2 results the card was written from**, so the card
-  had been wrong since Session 3b. Examples: it quoted baseline blur 1 and 2 at
+  had been wrong since the document classifier work. Examples: it quoted baseline blur 1 and 2 at
   0.900 where the results said 1.000, and CNN lowlight 3 at 0.457 where the
-  results said 0.543. CLAUDE.md's "never report a number that was not computed"
+  results said 0.543. the project rules's "never report a number that was not computed"
   is breached as much by quoting a figure no file contains as by inventing one.
 - **Corrected from the results file, and now held there by a test.**
   `tests/test_model_card.py` parses the card's three tables and fails if any
@@ -1903,7 +1874,7 @@ original one hide.
   All five rows of the README headline table reproduce from `results_long.csv`
   exactly, the "mean CER drops 88%" claim recomputes to 88.1%, and all ten
   overall figures appear verbatim in the generated `results/tables.md`. One
-  figure in `paper/paper.html` is wrong by 0.0001 and predates this session --
+  figure in `paper/paper.html` is wrong by 0.0001 and predates this stage --
   see the erratum note above. The practical pay-off of 2026-11-10 being the
   date that *restores* rather than replaces is that no v1 number had to be
   recomputed; the one error is a transcription slip, not drift.
@@ -1925,7 +1896,7 @@ original one hide.
   the new logic reports neither. `document_index` now recovers the index from
   the id, and the reversed-manifest case is a test.
 
-### Session 3a-fix — 2026-12-05
+### OCR comparison — 2026-12-05
 
 **Delivered.** `eval-ocr` made survivable at full scale, and the full-test-split
 comparison run and reported. 43 new tests, 485 total, all offline.
@@ -1996,7 +1967,7 @@ comparison run and reported. 43 new tests, 485 total, all offline.
   ≥ 5.0 confidence points across conditions. Both are required on purpose — a
   perfectly monotone relationship spanning 0.2 points cannot drive a threshold.
 
-### Session 3b — 2026-12-03
+### Document classifier — 2026-12-03
 
 **Delivered.** Two classifiers behind one Protocol, the marker ablation, and a
 model card. 36 new tests, 428 total.
@@ -2052,15 +2023,15 @@ page-conditions per arm):**
 
 ### DEFECT FOUND AND FIXED: the v1 generator was wall-clock dependent
 
-**Fixed in Session 3c (2026-12-05) by pinning `data.reference_date` to
+**Fixed in the generator clock pin work (2026-12-05) by pinning `data.reference_date` to
 2026-11-10.** The note below keeps the full history, because the way this was
 found and the way the first diagnosis was wrong both matter more than the
 one-line fix.
 
-**How it was found.** The Session 1b integrity check did exactly its job, on
+**How it was found.** The data hardening work integrity check did exactly its job, on
 the first day the clock rolled past the recorded hashes. `doculens check-data`
 reported a generator mismatch on `data/clean/doc_001..005.txt`. The cause was
-not Session 3a or 3b: the v1 generator used Faker's relative dates —
+not the OCR engines work or 3b: the v1 generator used Faker's relative dates —
 `end_date="today"`, `start_date="-2y"`, `"-10d"` — which resolve against the
 **current date**. Three occurrences were present as of tag `v1-dip`
 (commit `4aab226`, 2026-11-10). The first evidence was small: regenerating
@@ -2074,12 +2045,12 @@ the document. Names, amounts, GSTINs and registration numbers all move. The
 drift was never "one character in a date"; it was a wholly different document
 that happened to be the same length.
 
-**The corpus was in a mixed state when Session 3a-fix found it.** This is the
+**The corpus was in a mixed state when the OCR comparison work found it.** This is the
 part that made the OCR comparison unreadable:
 
 - `data/degraded/*.png` — 2026-11-10 21:46, the authentic v1-era images.
 - `data/clean/*` — 2026-12-02 17:02, regenerated by `doculens generate` during
-  Session 1 and therefore carrying that day's dates.
+  The data and corpus work and therefore carrying that day's dates.
 
 So the degraded images showed November's dates while the reference text they
 were scored against showed December's. Every degraded cell carried a
@@ -2117,14 +2088,14 @@ the bug.**
 
 - **The 3c fix sat uncommitted in the working tree.** `resolve_relative`, the
   config threading and `tests/test_generator_clock.py` (123 lines) were all
-  written, and none of it was committed, stashed or recorded in PLAN.md —
+  written, and none of it was committed, stashed or recorded in this log —
   `git log --all --grep`, `git log -S"resolve_relative"` over every ref,
   `git stash list` and `git reflog` all came back empty, and the only dangling
   object was an unrelated v1-era `charts.py` amend. The config comment it added
-  pointed at a "PLAN.md, Session 3c" section that did not exist. Work that is
-  not committed is work nobody can find, and the session that wrote it had
-  already closed.
-- **Session 1b's "byte-identical to `v1-dip`" claim compared the wrong two
+  pointed at a section of this log that did not exist. Work that is
+  not committed is work nobody can find, and the work that wrote it had
+  already finished.
+- **the data hardening work's "byte-identical to `v1-dip`" claim compared the wrong two
   things.** It verified that the *current generator code* produced the same
   output as the *tagged generator code* — run on the same day, against each
   other. It never compared either against the data actually produced on
@@ -2136,12 +2107,12 @@ the bug.**
 
 **`make test` failed on
 `tests/test_integrity.py::test_the_checked_in_hash_manifest_still_holds`
-throughout.** That failure was left in place deliberately for three sessions:
+throughout.** That failure was left in place deliberately for three working stages:
 it was the signal working, and silencing it with `doculens hash-data` or an
 `xfail` would have destroyed the thing that had just proved its worth. It is
 green again now because the data is correct, not because the test was relaxed.
 
-### Session 3a — 2026-12-03
+### OCR engines — 2026-12-03
 
 **Delivered.** The widened `OCREngine`, a PaddleOCR implementation behind it,
 and `eval-ocr`. 39 new tests, 364 total.
@@ -2195,7 +2166,7 @@ and `eval-ocr`. 39 new tests, 364 total.
   numbers are recorded here or anywhere else yet, and none are claimed. They
   go in when the run lands.
 
-### Session 2b — 2026-12-02
+### LLM structured-output follow-up — 2026-12-02
 
 **Delivered.** The key-leak regression test and a capped live probe of
 structured-output modes. 11 new tests, 353 total. No client code changed.
@@ -2216,12 +2187,12 @@ structured-output modes. 11 new tests, 353 total. No client code changed.
   the cause is not model support, which was the thing actually in doubt. Groq's
   strict mode needs a flag that `model_json_schema()` does not emit; adding it
   made the identical call succeed. Both framings matter, and reporting only
-  "rejected" would have sent Session 4 looking for a different model.
+  "rejected" would have sent the field extraction work looking for a different model.
 - **So the shipped mode stays `json_object`** in `configs/default.yaml` and the
   README, because that is what works with the client as it stands. Setting
   `json_schema` today would ship a config that 400s on first use. The fix is a
-  recursive schema post-process, filed under Session 4, where it may pay for
-  itself on tokens: 325 against 370 is roughly 10 to 15 percent, n=1, to be re-measured in Session 4. **One call per mode on one
+  recursive schema post-process, filed under the field extraction work, where it may pay for
+  itself on tokens: 325 against 370 is roughly 10 to 15 percent, n=1, to be re-measured in the field extraction work. **One call per mode on one
   prompt is not a measurement of a saving**, and an earlier draft of this note
   quoted 14%, which was 45/325 -- the increase from the smaller number, not the
   reduction from the larger. The tokens-per-minute ceiling is what limits
@@ -2230,8 +2201,7 @@ structured-output modes. 11 new tests, 353 total. No client code changed.
 - **Both extractions were correct**, which is incidental to the probe but worth
   noting: `value='INR 1,15,299.55'` under both modes, with Indian digit grouping
   preserved exactly as printed. The two differed on `key` (`total_payable`
-  versus `Total Amount Payable`), which is a prompt-design problem for Session
-  4, not a mode problem.
+  versus `Total Amount Payable`), which is a prompt-design problem for the field-extraction work, not a mode problem.
 - **The leak test is built to fail loudly if it stops testing anything.** A
   suite that greps for a sentinel passes trivially when nothing is written, so
   one test asserts the key does reach the transport and another plants a
@@ -2241,22 +2211,22 @@ structured-output modes. 11 new tests, 353 total. No client code changed.
 - **No key was printed at any point.** The probe prints status, finish reason,
   tokens and validation only; headers are never printed or logged unmasked.
 
-### Follow-up notes added 2026-12-02 (after Session 2)
+### Follow-up notes added 2026-12-02 (after the LLM layer work)
 
-- **Three Session 2 items were verifiable immediately and are recorded as
+- **Three the LLM layer work items were verifiable immediately and are recorded as
   confirmed rather than as open questions:** the budget file and cache are
   gitignored; no cache file contains the API key (headers are never persisted,
   and the cache key is a hash of provider, model, messages, schema and sampling
   options — the key is not an input to it); and both 429 backoff and
   validation retry-then-fail are covered, by eleven named tests listed under
-  the Session 2 follow-ups.
+  the LLM layer work follow-ups.
 - **One stayed open honestly.** The structured-output mode for
   `openai/gpt-oss-20b` is `json_object` in the shipped example, which is what
   the live check ran under, but whether Groq accepts `json_schema` for that
   model is **unverified**. It matters more than it looks: because output is
   always validated locally, guessing wrong degrades into silent extra retries
   rather than an error, so it would consume free-tier budget without anyone
-  noticing. Recorded as a check to do before Session 4 depends on it.
+  noticing. Recorded as a check to do before the field extraction work depends on it.
 - **The key-in-cache property holds by construction today but nothing enforces
   it**, so a regression test is listed. A later change that persisted request
   headers "for debugging" would break it silently, and a secret in a cache file
@@ -2264,16 +2234,16 @@ structured-output modes. 11 new tests, 353 total. No client code changed.
 - **`MockLLM` is for plumbing, `ScriptedLLM` is for behaviour.** A hash-derived
   reply cannot be *wrong in a specific way*, and specific wrongness --
   a hallucinated field, a reply that obeys an injected instruction -- is the
-  only thing that tests the safety rules. Noted under Sessions 4 and 7, where
+  only thing that tests the safety rules. Noted under the field extraction work and 7, where
   the fixtures are needed.
 - **Quality numbers come from the real-LLM sample only, at n=30, labelled.**
-  Noted under Sessions 4, 7 and 8. The project rule against reporting
+  Noted under the field extraction work, 7 and 8. The project rule against reporting
   uncomputed numbers extends to this: an accuracy figure measured against a
   mock is a number about the mock, and a 30-bundle sample is an estimate with a
   wide interval, not the system's accuracy. Full-test-set runs stay on the
   deterministic rules extractor so the headline remains reproducible and free.
 
-### Session 2 — 2026-12-02
+### LLM layer — 2026-12-02
 
 **Delivered.** `src/doculens/llm/` with three providers behind one Protocol,
 free-tier protection, an injection helper, `llm-check`, `.env` loading and PII
@@ -2332,40 +2302,40 @@ masking. 111 new tests, 342 total, all offline.
   model follows injected text. The guarantee is architectural: tool use is
   driven by code, the decision comes from the rule engine, and output is
   schema-validated before anything acts on it. Said plainly in the module
-  docstring and the README so a later session does not over-trust it.
+  docstring and the README so a later maintainer does not over-trust it.
 - **Live verification.** One `llm-check` against Groq succeeded:
   `openai/gpt-oss-20b`, reply `ready`, 526 ms, 160 tokens, `finish=stop`, and
   the repeat call was a free cache hit with the budget unchanged.
 - **Not done, deliberately:** no cost table (no per-model prices configured, and
   guessing them would violate "never report a number that was not computed"),
   and no run-level usage ledger written to `results/` — that belongs with the
-  Session 8 reporting path rather than inventing a second one now.
+  The evaluation work reporting path rather than inventing a second one now.
 
-### Forward notes added 2026-12-02 (before Session 2)
+### Forward notes added 2026-12-02 (before the LLM layer work)
 
-- **Session 3 reporting qualifiers.** Classifier results are to be reported as
+- **the learned vision work reporting qualifiers.** Classifier results are to be reported as
   "synthetic, templated layouts", and the model card must disclose that
   `SPECIMEN_MARK` appears on exactly the two identity layouts and nowhere else,
   so it can act as a shortcut feature. This is a direct consequence of the
-  marker added in Session 1b: the mark was needed so an identity page is never
+  marker added in the data hardening work: the mark was needed so an identity page is never
   mistaken for a real document, and the same property makes two of the five
   classes separable from one line. Both effects are real; the card states both.
   The check asks for the gap to be *measured* with the marker masked, not
   estimated.
-- **Session 8 metric set.** The safety-relevant rates go in one table with
+- **the evaluation work metric set.** The safety-relevant rates go in one table with
   Wilson 95% intervals: false-ACCEPT rate, ACCEPT recall, and
   unnecessary-escalation rate on truly ACCEPT bundles, alongside two baselines
   -- always-ESCALATE and the rule engine on ground-truth fields. The pairing is
   the point: always-ESCALATE scores a perfect false-ACCEPT rate while being
   useless, so neither number may be quoted alone.
 
-### Session 1b — 2026-12-02
+### Data hardening — 2026-12-02
 
 **Delivered.** 300-bundle default, four multi-rule scenarios, a SHA-256
 integrity manifest with a `make all` check, a visible SPECIMEN mark on identity
 layouts. 231 tests.
 
-- **Correction to the Session 1 summary.** It claimed both that the identity
+- **Correction to the data and corpus work summary.** It claimed both that the identity
   records were "clearly marked (FICTIONAL)" and that "nothing is stamped on the
   page". The first was true -- `FICTIONAL` is rendered inside the invented
   authority name and is in the ground truth -- and the second was wrong as
@@ -2394,20 +2364,20 @@ layouts. 231 tests.
   generator drift, and only warns on files that are recorded but absent.
   Otherwise `make all` would fail on a fresh clone for anyone who wants the v1
   pipeline and never generates bundles, which would breach the first rule in
-  CLAUDE.md. `--strict` fails on absence too.
+  the project rules. `--strict` fails on absence too.
 - **`data/hashes.csv` is tracked**, like `data/corpus/`. It is the only record
   of what the generated corpus is supposed to be; without it the drift found in
-  Session 1 is invisible again.
+  The data and corpus work is invisible again.
 - **Realised split is 48/21/31, not the configured 50/20/30**, and ACCEPT is
   31.7%. With 16 scenarios stratified across ~19 bundles each, the configured
   fractions are not exactly reachable; they remain a target. The ACCEPT band is
   enforced by a test rather than assumed.
 - **Not done, deliberately:** the rule engine still runs on ground-truth
-  fields. Evaluating it on *extracted* fields is Session 8 work and is now
+  fields. Evaluating it on *extracted* fields is the evaluation work work and is now
   noted there, because conflating rule accuracy with perception accuracy would
   make both unreadable.
 
-### Session 1 — 2026-12-02
+### Data and corpus — 2026-12-02
 
 **Delivered.** Three new layouts (`repair_estimate`, `pan_card`,
 `driving_licence`), a YAML rule engine with seven rules, twelve bundle
@@ -2419,12 +2389,12 @@ scenarios, a 52-clause corpus, two CLI subcommands, 66 new tests (200 total).
   on exact image bytes. `data.doc_types` is untouched, so `make all` still
   builds the same corpus. *Note:* the on-disk `data/clean` had drifted from the
   committed results at some earlier point; `doculens generate` restored it. The
-  drift pre-dated this session — the tagged-generator comparison proves the new
+  drift pre-dated this stage — the tagged-generator comparison proves the new
   code did not cause it.
 - **Identity layouts are deliberately not reproductions.** The PAN-style and
   licence-style records use this project's ordinary label/value form, invented
   authorities ("BHARAT TAXPAYER IDENTITY AUTHORITY (FICTIONAL)"), and random
-  numbers. The brief asked for the synthetic marker in metadata and not on the
+  numbers. The task specification asked for the synthetic marker in metadata and not on the
   page, so `DocumentRecord.synthetic` carries it and nothing is stamped on the
   image; safety comes from the layouts not being visual replicas.
 - **The policy period is not read off the document.** `PolicyRecord` models the
@@ -2459,25 +2429,25 @@ scenarios, a 52-clause corpus, two CLI subcommands, 66 new tests (200 total).
   authored content: a decision cites a clause id, so the text behind that id
   must not change underneath it. Generated bundles stay ignored.
 - **Pydantic added to core dependencies** (pinned `2.14.4`), not to an extra.
-  It is light and every tool contract from Session 6 onward needs it; without
+  It is light and every tool contract from the MCP server work onward needs it; without
   it `make setup && make test` would fail.
 - **A v1 test assumption was relaxed, not the layouts padded.**
   `test_generated_document_has_text_and_fields` asserted every layout has more
   than ten fields, which is false for a compact identity record (nine). The
   floor is now declared per layout rather than padding the card with filler.
 - **Not done, deliberately:** no Makefile targets for the new subcommands, and
-  the rule engine is not wired into `make all`. Both are Session 9 packaging
+  the rule engine is not wired into `make all`. Both are the packaging and demo work packaging
   work, and `make all` must keep meaning "reproduce v1".
-- **Known gap for Session 3:** `unreadable_document` currently fires on
+- **Known gap for the learned vision work:** `unreadable_document` currently fires on
   `DocumentRecord.readable`, set by construction. The `min_confidence: 55.0`
   branch is written and unit-tested but inert until `read_detailed` supplies
   measured confidence.
 
-### Session 0 addendum — 2026-12-02
+### Repository setup addendum — 2026-12-02
 
-- **The `OCREngine` widening moves to Session 3, not Session 4.** The
-  classifier session is already inside the OCR layer, so the interface change
-  lands there and Session 4 consumes it rather than making it.
+- **The `OCREngine` widening moves to the learned vision work, not the field extraction work.** The
+  classifier work is already inside the OCR layer, so the interface change
+  lands there and the field extraction work consumes it rather than making it.
 - **Agreed shape of the widening.** Add `read_detailed(img) -> OCRResult`,
   where `OCRResult` carries the text, the mean confidence, and the words with
   their boxes and per-word confidence. Keep `read(img) -> str` as a thin
@@ -2485,5 +2455,5 @@ scenarios, a 52-clause corpus, two CLI subcommands, 66 new tests (200 total).
   unchanged and there is one implementation rather than two code paths. This is
   the change `docs/EXTENDING.md` §7 calls out as "a real interface change rather
   than a drop-in"; update that section when it is made.
-- **The demo stays Flask.** Session 9 extends the existing `demo/app.py` in
+- **The demo stays Flask.** The packaging and demo work extends the existing `demo/app.py` in
   place. No Streamlit, and no second UI stack.

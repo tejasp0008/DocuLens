@@ -473,7 +473,7 @@ def test_confidence_that_falls_as_error_rises_is_informative():
 
 
 def test_confidence_that_barely_moves_is_reported_as_flat():
-    """The Session 7 rule needs separation, not just a monotone trend."""
+    """The agent workflow rule needs separation, not just a monotone trend."""
     frame = _conf_frame([("none", 0, 93.2, 0.01), ("blur", 1, 93.0, 0.10), ("blur", 3, 92.8, 0.40)])
     check = confidence_tracks_cer(frame)[0]
     assert check.rho_cells == pytest.approx(-1.0)

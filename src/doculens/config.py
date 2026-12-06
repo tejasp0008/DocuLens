@@ -370,7 +370,7 @@ class ExtractionConfig:
             ``eval-ocr`` method (for example ``tesseract_pipeline_full``).
         schema_mode: ``strict`` constrains field keys to the known set;
             ``loose`` lets the model name its own keys. Both exist because
-            PLAN.md requires the per-field accuracy to be measured before and
+            docs/DESIGN_DECISIONS.md requires the per-field accuracy to be measured before and
             after the constraint rather than assumed.
         sample_size: Documents in the real-LLM sample. A sample, never the
             test set.

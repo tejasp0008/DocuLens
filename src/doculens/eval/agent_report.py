@@ -40,9 +40,9 @@ with `bundles.reference_date: 2026-01-01`, 300 bundles, split 144 train / 64 val
   classifier-driven variant is a separate, disclosed second pass over the test split
   (below); it is an ablation with no design change and nothing was tuned on it.
 - **Development exposure:** 16 of the 92 test bundles were seen during development
-  (list in PLAN.md Session 7 finish). Every table is reported on all 92 and on the
+  (list in docs/DESIGN_DECISIONS.md (agent workflow) finish). Every table is reported on all 92 and on the
   76 never seen. **Disclosure:** the amount gates were designed after seeing
-  aggregate amount-reliability statistics (Session 4b) that included test
+  aggregate amount-reliability statistics (the extraction hardening) that included test
   bundles, so the 76-bundle subset is cleaner for decisions but not clean for the
   gate design. The amount tolerance (0.001) was chosen on val transcripts.
 
@@ -186,7 +186,7 @@ def render(results: Path) -> str:
         f"CER > 10%), the raw-confidence floor of 90 flags {gate.recall:.3f} "
         f"[{gate.recall_lo:.3f}, {gate.recall_hi:.3f}] of the bad pages and "
         f"{gate.false_flag:.3f} [{gate.false_flag_lo:.3f}, {gate.false_flag_hi:.3f}] of the good ones. "
-        "(Session 7 quoted about 44% on the standalone corpus; this is the bundle pages.)\n"
+        "(the agent workflow quoted about 44% on the standalone corpus; this is the bundle pages.)\n"
     )
     cost = read("agent_eval_amount_gate_cost.csv").iloc[0]
     out.append(
@@ -310,7 +310,7 @@ def render(results: Path) -> str:
         "differ, as they must. `tests/test_v1_reproduction.py` passes. The regenerated files were discarded to "
         "avoid timing-only churn; `paper/` and the `v1-dip` tag are untouched.\n\n"
         "## Not computed\n\n"
-        "- The workflow with the LLM extractor on the test split; the real-LLM extraction sample is Session 4's.\n"
+        "- The workflow with the LLM extractor on the test split; the real-LLM extraction sample is the field extraction's.\n"
         "- No decision-level number exists for any page the OCR cache lacks (none was needed).\n"
     )
     return "\n".join(out)
@@ -543,14 +543,14 @@ def _extras(results: Path) -> str:
         "Both figures use the same rule -- a page is flagged when its raw Tesseract mean confidence is below "
         "**90** -- and the same notion of a bad page, raw CER above 10%. They are measured on different "
         "pages and must not be compared as if they were one number:\n\n"
-        "- **about 44%** (PLAN.md Session 7): recall on the standalone-corpus test pages (every document "
+        "- **about 44%** (docs/DESIGN_DECISIONS.md (agent workflow)): recall on the standalone-corpus test pages (every document "
         "under all 16 capture conditions), threshold 90, calibrated on val and checked on test "
         "(44.4% recall, 15.1% false-flag on test).\n"
         f"- **{gate.recall:.3f}** [{gate.recall_lo:.3f}, {gate.recall_hi:.3f}] (this document): recall on the "
         f"{int(gate.pages)} pages of the 92 test bundles ({int(gate.bad_pages)} bad), threshold 90, false-flag "
         f"{gate.false_flag:.3f}.\n\n"
         "**Why the pipeline read is a weak second read.** The v1 preprocessing pipeline drops digits and "
-        "decimal points even on clean pages (Session 4b: it reads an amount exactly 29.6% of the time against "
+        "decimal points even on clean pages (the extraction hardening: it reads an amount exactly 29.6% of the time against "
         "raw Tesseract's 90.0%). Used as the corroborating read it therefore disagrees with a *correct* raw "
         "read, which is what escalates the clean-page bundles in the failure analysis above.\n"
     )

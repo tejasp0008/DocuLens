@@ -12,7 +12,7 @@ against, so this client exists to produce them on demand. A scenario is chosen
 by the caller, not inferred, because a test that has to guess which branch it
 triggered is not testing anything.
 
-The scenarios shared with Sessions 7 and 8:
+The scenarios shared with the agent workflow and 8:
 
 ``correct``
     Values that are genuinely on the page.

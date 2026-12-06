@@ -10,14 +10,14 @@ Nodes, in order: ``read`` (cached OCR, raw first, pipeline fallback) ->
 truth) -> ``retrieve`` -> ``ground`` -> ``explain``. Hard limits on tool calls
 and wall-clock time ESCALATE when crossed.
 
-The pipeline, per document: read the raw image (Session 4b: raw Tesseract is
+The pipeline, per document: read the raw image (the extraction hardening: raw Tesseract is
 the better primary read), fall back to the preprocessed read when raw
 confidence is low, extract fields, then cross-check every amount between the
 two reads. The rule engine decides from the *extracted* fields and the
-*measured* confidence, which is the half of the Session 1b gap that
+*measured* confidence, which is the half of the data hardening gap that
 ``validate_claim`` over stored bundles never exercised.
 
-Safety, from CLAUDE.md: the agent never ACCEPTs when a required field is
+Safety rules: the agent never ACCEPTs when a required field is
 missing, OCR confidence is low, retrieval finds no supporting rule, or the
 decision cannot cite a retrieved rule. Each of those is a named gate that
 turns the result into ESCALATE. **A failed gate overrides REJECT as well as ACCEPT**:
@@ -84,7 +84,7 @@ class EvidenceSpan(BaseModel):
         start: Span start in the primary transcript, ``None`` if not located.
         end: Span end.
         label_adjacent: Whether the field's printed label sits just before the
-            span. Containment is not enough: 1,317 wrong answers in Session 4b
+            span. Containment is not enough: 1,317 wrong answers in the extraction hardening
             were another field's value that was genuinely on the page.
     """
 

@@ -111,7 +111,7 @@ printed with every figure the probe produces.
 DEFAULT_OCR_TIMEOUT_S = 120.0
 """Per-call time budget for ``eval-ocr``.
 
-PaddleOCR's slowest observed page in Session 3a was about 7 s, so two minutes
+PaddleOCR's slowest observed page in the OCR engines was about 7 s, so two minutes
 is roughly seventeen times the worst case: high enough that no healthy call can
 trip it, low enough that a wedged call cannot eat a whole night.
 """
@@ -1203,7 +1203,7 @@ def _print_ocr_tables(
     ).round(4)
     print("    " + cer_pivot.to_string().replace("\n", "\n    "))
 
-    print("\n  does low confidence track high CER?  (Session 7's escalation rule depends on it)")
+    print("\n  does low confidence track high CER?  (the agent's escalation rule depends on it)")
     checks = confidence_tracks_cer(results)
     if not checks:
         print("    no method reported confidence; nothing to check")
@@ -1216,7 +1216,7 @@ def _print_ocr_tables(
     if checks and not any(check.informative for check in checks):
         print(
             "    PLAINLY: confidence does not track CER for any method here, so a confidence\n"
-            "    threshold alone cannot drive the Session 7 'unreadable document' ESCALATE rule."
+            "    threshold alone cannot drive the 'unreadable document' ESCALATE rule."
         )
 
     _print_v1_regression(config, results)
@@ -1531,7 +1531,7 @@ def _print_token_projection(
 ) -> int:
     """Measure tokens on real calls and project the budget, then stop.
 
-    PLAN.md requires a measured figure here rather than an estimate, because
+    docs/DESIGN_DECISIONS.md requires a measured figure here rather than an estimate, because
     the per-minute and per-day *token* ceilings -- not the request count -- are
     what limit how many documents an evaluation can process.
 
@@ -1803,7 +1803,7 @@ def command_search(config: Config, args: argparse.Namespace) -> int:
     verdict = "SUPPORTED" if decision.supported else "NO SUPPORTING CLAUSE"
     print(f"  supported: {decision.supported}  [{verdict}] — {decision.reason}")
     if not decision.supported:
-        print("  Session 7 escalates on this: the passages below are the nearest")
+        print("  The agent workflow escalates on this: the passages below are the nearest")
         print("  clauses, not evidence that the corpus answers the question.")
     for rank, hit in enumerate(hits, start=1):
         print(f"\n  {rank}. {hit.source}")
@@ -1847,7 +1847,7 @@ def command_eval_retrieval(config: Config, args: argparse.Namespace) -> int:
     print(
         "\n  SYNTHETIC CORPUS AND SYNTHETIC QUERIES, WRITTEN BY THE SAME AUTHOR.\n"
         "  These numbers are optimistic for real wordings and real questions, and\n"
-        "  the gap is not quantified. See PLAN.md."
+        "  the gap is not quantified. See docs/DESIGN_DECISIONS.md."
     )
 
     effective = config
@@ -2098,7 +2098,7 @@ def command_classifier_variance(config: Config, args: argparse.Namespace) -> int
 
 
 def command_eval_agent(config: Config, args: argparse.Namespace) -> int:
-    """Run the Session 8 evaluation (no API) and write its tables.
+    """Run the evaluation evaluation (no API) and write its tables.
 
     Args:
         config: Validated configuration.

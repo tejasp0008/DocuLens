@@ -87,7 +87,7 @@ def load_queries(path: Path, split: str | None = None) -> pd.DataFrame:
 def check_coverage(queries: pd.DataFrame, clause_ids: Sequence[str]) -> None:
     """Fail if the query set does not cover every clause.
 
-    PLAN.md requires this: seven of the 52 clauses are referenced by rules, and
+    docs/DESIGN_DECISIONS.md requires this: seven of the 52 clauses are referenced by rules, and
     an eval built from those alone would measure retrieval over 13% of the
     corpus and report it as retrieval quality.
 

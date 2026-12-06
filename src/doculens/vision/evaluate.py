@@ -1,4 +1,4 @@
-"""Classifier metrics, including the marker ablation PLAN.md requires.
+"""Classifier metrics, including the marker ablation docs/DESIGN_DECISIONS.md requires.
 
 Three things are measured, and the third is the one that matters most for how
 the others should be read:

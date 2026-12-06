@@ -1,4 +1,4 @@
-"""Session 8: metrics are right on crafted cases; the committed docs match the results."""
+"""the evaluation: metrics are right on crafted cases; the committed docs match the results."""
 
 from __future__ import annotations
 
@@ -96,7 +96,10 @@ def test_no_wrong_accept_claim_matches_the_decisions_file():
 
 @needs_results
 def test_resume_bullets_use_only_numbers_in_the_evaluation_document():
-    bullets = (ROOT / "docs" / "RESUME_BULLETS.md").read_text(encoding="utf-8")
+    path = ROOT / "docs" / "RESUME_BULLETS.md"
+    if not path.is_file():
+        pytest.skip("docs/RESUME_BULLETS.md is a private, git-ignored file")
+    bullets = path.read_text(encoding="utf-8")
     doc = (ROOT / "docs" / "EVALUATION.md").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for number in re.findall(r"\d+\.\d{3,4}", bullets):

@@ -48,7 +48,7 @@ def clauses():
 
 
 def test_every_clause_has_at_least_two_queries(queries, clauses):
-    """PLAN.md requires full coverage, not coverage of the rule-linked clauses.
+    """docs/DESIGN_DECISIONS.md requires full coverage, not coverage of the rule-linked clauses.
 
     Seven of the 52 clauses are referenced by rules. An eval built from those
     alone would measure retrieval over 13% of the corpus and report it as

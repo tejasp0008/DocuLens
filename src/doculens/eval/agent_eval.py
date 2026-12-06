@@ -1,4 +1,4 @@
-"""End-to-end evaluation of the guarded agent workflow (Session 8).
+"""End-to-end evaluation of the guarded agent workflow (the evaluation).
 
 Everything here is API-free: OCR comes from the cache seeded by the stored
 transcripts, extraction is the rules extractor, and the decision is the
@@ -42,7 +42,7 @@ SEEN_TEST = (
     "bundle_071",
     "bundle_077",
 )
-"""Test bundles seen during development, as listed in PLAN.md Session 7 (finish)."""
+"""Test bundles seen during development, as listed in docs/DESIGN_DECISIONS.md (agent workflow)."""
 
 AMOUNT_GATES = ("amount_crosscheck", "amount_corroboration")
 RAG_GATES = ("retrieval_support", "citations_grounded")

@@ -3,7 +3,7 @@
 A timm ResNet-18 with ImageNet weights, fine-tuned for a handful of epochs on
 CPU or Apple MPS. Chosen for being the smallest thing that is honestly a
 "pretrained CNN": at 224x224 and a few dozen training pages it trains in
-around a minute, which keeps the whole session reproducible on a laptop.
+around a minute, which keeps the whole run reproducible on a laptop.
 
 Reproducibility is taken seriously here because a seeded claim is easy to make
 and easy to get wrong. Every source of randomness that affects the result --

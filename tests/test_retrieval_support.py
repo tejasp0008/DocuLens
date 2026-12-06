@@ -250,7 +250,7 @@ def test_the_gate_marks_an_answerable_query_supported(offline_config):
 
 
 def test_the_gate_marks_an_out_of_corpus_query_unsupported(offline_config):
-    """The behaviour Session 7's ESCALATE rule depends on.
+    """The behaviour the agent workflow's ESCALATE rule depends on.
 
     The query here shares almost no vocabulary with the corpus, so the
     shared-term check fails whichever embedder is configured. That matters
@@ -258,7 +258,7 @@ def test_the_gate_marks_an_out_of_corpus_query_unsupported(offline_config):
     0.45 was chosen against the sentence-transformers model, and the offline
     TF-IDF embedder puts an unrelated weather question at 0.461 — above the
     floor. The term check is what keeps the gate working across both, and
-    PLAN.md records the limitation.
+    docs/DESIGN_DECISIONS.md records the limitation.
     """
     index = build_index(offline_config)
     gated = index.gated(offline_config, "hybrid")
@@ -284,7 +284,7 @@ def test_the_cosine_floor_does_not_transfer_between_embedders(offline_config):
     decision = gated.decide("will it rain in Mumbai tomorrow afternoon")
     assert decision.dense_similarity > 0.40, (
         "if this drops, the offline embedder has changed and the note in "
-        "PLAN.md about embedder-specific thresholds needs revisiting"
+        "docs/DESIGN_DECISIONS.md about embedder-specific thresholds needs revisiting"
     )
 
 

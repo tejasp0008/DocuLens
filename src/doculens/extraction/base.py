@@ -14,7 +14,7 @@ therefore worth nothing as evidence, because the failure mode it is supposed to
 detect is exactly the one that would forge it. So :func:`find_span` searches
 the real transcript for the real value, and a value with no span is a value
 that is not in the OCR text. That single fact is the hallucination metric, and
-it is also what Session 7's ESCALATE rule can lean on, because it is a
+it is also what the agent workflow's ESCALATE rule can lean on, because it is a
 statement about the transcript rather than about the model's self-report.
 
 ``value=None`` is a first-class answer meaning "not on the page, or

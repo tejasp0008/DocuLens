@@ -1,6 +1,6 @@
 """Data-integrity hashing, and the check that catches drift.
 
-Session 1 found the working tree's corpus had silently drifted from the
+The data and corpus found the working tree's corpus had silently drifted from the
 committed results. These tests are what makes that loud instead of silent.
 They are deliberately fast: hashing a handful of temporary files, not the
 corpus, except for one check that verifies the real manifest when it exists.
@@ -205,7 +205,7 @@ def test_the_probe_covers_every_document_not_a_sample(config, tmp_path):
     """A probe that under-states its scope is how the drift read as five files.
 
     The wall-clock defect moved all sixty v1 documents. The probe sampled five,
-    named five, and so looked like a five-file problem for three sessions.
+    named five, and so looked like a five-file problem for several development stages.
     """
     local = _tiny_tree(config, tmp_path)
     local.paths.manifest_clean.write_text(

@@ -28,7 +28,7 @@ def test_amounts_parse_indian_formatting(text, value):
 
 
 def test_a_lost_decimal_point_is_within_one_percent_but_a_lost_magnitude_is_not():
-    """The two failure modes Session 4b measured, on the 1% tolerance."""
+    """The two failure modes the extraction hardening measured, on the 1% tolerance."""
     assert not amounts_disagree("INR 20,248.89", "INR 20,248", 0.01)
     assert amounts_disagree("INR 20,248.89", "INR 77.46", 0.01)
     assert amounts_disagree("INR 8,794.03", "INR 8.79", 0.01)

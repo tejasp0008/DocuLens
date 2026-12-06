@@ -223,7 +223,7 @@ def test_the_quoted_preprocessing_penalty_for_paddleocr_is_real(readme, ocr_resu
 
 
 def test_the_confidence_claim_that_blocks_the_escalation_rule_holds(readme, ocr_results):
-    """Session 7 depends on this, so the README's rho is recomputed here.
+    """The agent workflow depends on this, so the README's rho is recomputed here.
 
     If confidence ever does start tracking CER on the headline method, this
     test fails and the README's advice has to be revisited -- which is the

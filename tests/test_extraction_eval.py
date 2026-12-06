@@ -308,7 +308,7 @@ def test_the_input_schema_is_not_mutated():
 
 
 def test_the_missing_required_list_is_what_the_provider_rejects():
-    """The attribution, pinned, because PLAN.md had it wrong.
+    """The attribution, pinned, because docs/DESIGN_DECISIONS.md had it wrong.
 
     Every extraction field defaults to None, so pydantic emits no `required`
     at all -- and Groq's strict mode rejects precisely that, by name. The

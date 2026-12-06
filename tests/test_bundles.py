@@ -86,7 +86,7 @@ def test_a_bundle_does_not_depend_on_how_many_came_before(config):
 
 
 def test_the_engine_agrees_with_every_constructed_label(generated):
-    """The central check of this session.
+    """The central check of the bundle generator.
 
     Labels come from how each bundle was built, never from the engine, so a
     disagreement means the generator or the rules are wrong.

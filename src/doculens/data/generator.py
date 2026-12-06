@@ -184,7 +184,7 @@ def resolve_relative(reference: date, value: str | date) -> date:
     The generator used to pass strings like ``"-2y"`` and ``"today"`` straight
     to Faker, which resolves them against ``date.today()``. That made every
     document depend on the day it was generated, so the corpus -- and the CER
-    computed from it -- drifted daily. See the defect note in PLAN.md.
+    computed from it -- drifted daily. See the defect note in docs/DESIGN_DECISIONS.md.
 
     The offsets are parsed with **Faker's own** ``_parse_date_string`` rather
     than reimplemented, and the resolved date is handed back to Faker as a

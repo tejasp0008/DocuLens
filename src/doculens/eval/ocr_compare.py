@@ -109,7 +109,7 @@ measuring something v1 was not.
 V1_TOLERANCE = 1e-9
 """How far a tesseract CER may sit from v1's committed value and still agree.
 
-The same tolerance Session 3a used when it verified the widened interface, so
+The same tolerance the OCR engines used when it verified the widened interface, so
 the two checks are making the same claim.
 """
 
@@ -117,7 +117,7 @@ CONFIDENCE_RHO_INFORMATIVE = -0.5
 """Spearman rho at or below which confidence is taken to track CER.
 
 Negative because confidence should *fall* as error rises. A chosen default,
-not a measured constant; recorded as such in PLAN.md.
+not a measured constant; recorded as such in docs/DESIGN_DECISIONS.md.
 """
 
 CONFIDENCE_RANGE_INFORMATIVE = 5.0
@@ -278,7 +278,7 @@ def field_accuracy(fields: dict[str, str], transcript: str, normalisation) -> tu
     were. It asks a narrower question with no extractor in the way: of the
     values printed on the page, how many can still be found in what the engine
     read? A value that is not in the transcript cannot be extracted by anything
-    downstream, so this is an upper bound on what Session 4 can achieve, and a
+    downstream, so this is an upper bound on what the field extraction can achieve, and a
     fairer engine comparison than CER alone -- CER counts every character
     equally, while a claim stands or falls on a handful of identifiers.
 
@@ -1129,7 +1129,7 @@ def summarise_by_degradation(results: pd.DataFrame) -> pd.DataFrame:
 def summarise_confidence(results: pd.DataFrame) -> pd.DataFrame:
     """Report mean confidence and mean CER per degradation, severity and method.
 
-    Session 7's "unreadable document" ESCALATE rule is written against a
+    The agent workflow's "unreadable document" ESCALATE rule is written against a
     confidence threshold, so the thing that has to be true is not that
     confidence exists but that it *moves* when the page gets worse. This table
     is what that claim is checked against.

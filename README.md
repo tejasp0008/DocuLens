@@ -13,6 +13,8 @@ To answer it the project generates a synthetic corpus with **exact** ground trut
 degrades it under control, runs a raw baseline against swappable preprocessing
 pipelines, and reports CER and WER with an ablation and a failure analysis.
 
+Built with AI coding assistants; all experiments were run and reviewed by the author.
+
 ---
 
 ---
@@ -89,7 +91,7 @@ wide and optimistic.
 
 Two different confidence-gate figures exist and use different pages. Rule: a page is flagged
 when raw Tesseract confidence is below 90; a bad page has raw CER above 10%. **About 44%** is
-recall on the standalone-corpus test pages (Session 7, on every document under all 16 capture
+recall on the standalone-corpus test pages (the agent workflow, on every document under all 16 capture
 conditions); **0.737** [0.580, 0.850] is recall on the
 207 pages of the 92 test bundles. They are not one number measured twice.
 
@@ -123,12 +125,33 @@ client starts the server in the repository root, otherwise use absolute ones.
 - 16 test bundles were seen during development; the amount gates were designed after
   aggregate statistics that included test bundles. Both are disclosed in the evaluation doc.
 - The amount cross-check is the main cost: its disagreements on clean pages come from the
-  *pipeline* read dropping digits, not from the raw read. Not fixed in this session.
+  *pipeline* read dropping digits, not from the raw read. Not yet fixed.
 - The headline decisions take document types from the stored bundle (oracle); the classifier
   drives them only with `agent.document_types: classifier` (off by default; one disclosed pass).
   The CNN varies a lot between seeds; seed 9 is chosen on validation only.
 - Embedder `paraphrase-multilingual-MiniLM-L12-v2` claims multilingual ability that is unmeasured
   (all queries are English). No MCP client application has been tested.
+
+### Project rules
+
+These hold throughout the code and the reported results:
+
+- **Never report a number that was not computed.** Every figure in the README and
+  `docs/EVALUATION.md` comes from a file in `results/`, and tests tie the documents to those files.
+- **Label every result with the model and engine that produced it** (OCR engine and version,
+  extractor, retriever, classifier seed, LLM name). Mock and scripted LLM output is never reported
+  as a quality number, and LLM results are kept in their own tables.
+- **Safety:** the workflow never ACCEPTs when a required field is missing, OCR confidence is low,
+  retrieval finds no supporting rule, or the decision cannot cite a retrieved rule; those cases
+  ESCALATE. Document text and retrieved text are untrusted data and can never change tool use
+  or decision rules. PII is masked in logs.
+- **Data:** synthetic or public data only; never real Aadhaar or PAN images.
+- **Secrets:** none in the repository. API keys come from environment variables; `.env` is
+  git-ignored and only `.env.example` is tracked.
+- **Engineering:** v1 stays reproducible (`make all`); components sit behind Protocols and are
+  chosen by config; Pydantic models for tool inputs and outputs; tests pass offline with no key;
+  pinned dependencies, heavy ones only in extras; seeded (42); decisions and measurements are
+  recorded in [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md).
 
 ---
 
@@ -372,7 +395,7 @@ Those per-page figures come from an idle machine and are the ones to quote. The
 committed run measured 1.9–3.0× those rates and the cause is still open, so the
 column records what this machine did during that window and nothing more. The
 quality columns are unaffected and provably so — all 576 Tesseract cells
-reproduce v1 bit for bit. See `PLAN.md` for the evidence and the eight
+reproduce v1 bit for bit. See `docs/DESIGN_DECISIONS.md` for the evidence and the eight
 hypotheses ruled out.
 
 ### What the comparison found
@@ -399,7 +422,7 @@ Three findings worth more than the ranking:
    `20,248 89`; only 32.5% of 1104 ground-truth amounts survive it, against
    92.0% raw. CER barely registers one character in eight, which is why 1440
    v1 calls never caught it, and why field accuracy is reported next to CER
-   here. Full numbers in `PLAN.md`.
+   here. Full numbers in `docs/DESIGN_DECISIONS.md`.
 
 **The run is resumable, because at that length it has to be.** Every call is
 appended to a checkpoint under `outputs/ocr_eval/` the moment it is computed,
@@ -537,7 +560,7 @@ The rules extractor was debugged against the test split, so **0.8533 is a
 development number**. The held-out val figure is 0.8610 — higher only because
 val is 68% claim forms against test's 41%, and claim forms are easier.
 Controlling for document type, held-out matches development to within 0.011 on
-every cell, so the rules do not overfit. Details in `PLAN.md`.
+every cell, so the rules do not overfit. Details in `docs/DESIGN_DECISIONS.md`.
 
 The rules and LLM numbers are **not comparable** — one is 1152 transcripts,
 the other 30. On the identical 30, the LLM leads 0.7767 to 0.7021. Every LLM
@@ -561,7 +584,7 @@ type has a Pydantic schema whose keys are the generator's, `extra="forbid"`,
 with a one-line description per field. Withhold those names from the prompt and
 the model invents 24 of 47 keys — `date_of_intimation` for `claim_date`,
 `policyholder_name` for `insured_name` — and F1 falls to 0.3344. Measured, not
-assumed; see `PLAN.md`.
+assumed; see `docs/DESIGN_DECISIONS.md`.
 
 Document text reaches the model only inside the untrusted-data fence described
 under [Untrusted text](#untrusted-text), and the fence is not what the
@@ -630,7 +653,7 @@ author, so these numbers are optimistic** for real wordings and real questions,
 and the gap is not quantified. Three mitigations, none of which closes it: no
 query shares a five-word span with any clause it is labelled against (enforced
 by a test), all 52 clauses have two queries each and appear in both splits, and
-`tune_fusion` raises if handed anything but dev queries. See `PLAN.md`.
+`tune_fusion` raises if handed anything but dev queries. See `docs/DESIGN_DECISIONS.md`.
 
 **The multilingual model's multilingual ability is unmeasured.** Every clause
 and every one of the 146 queries is in English, so nothing here says whether
@@ -784,7 +807,7 @@ is incompatible with it. Until the client post-processes the schema, setting
 the default.
 
 On this one prompt `json_object` used more tokens than `json_schema` —
-roughly 10 to 15 percent, n=1, to be re-measured in Session 4. That is a single call per mode on a single prompt, so treat it as a
+roughly 10 to 15 percent, n=1, to be re-measured in the field extraction. That is a single call per mode on a single prompt, so treat it as a
 direction worth checking, not a measured saving.
 
 ### Untrusted text
@@ -949,10 +972,10 @@ generated at `data.reference_date: 2026-11-10`.** That date is pinned in
 have a different corpus, so every CER, WER, field-accuracy and classifier
 figure below becomes a number about data you no longer have.
 
-This matters because it was once not true. Until Session 3c the generator
+This matters because it was once not true. Until the generator clock pin the generator
 resolved Faker's relative dates against `date.today()`, so the corpus — and
 every metric derived from it — drifted daily, and `data/clean` on disk spent
-three sessions inconsistent with the `data/degraded` images beside it. The pin
+several working stages inconsistent with the `data/degraded` images beside it. The pin
 is verified rather than asserted: regenerating at 2026-11-10 reproduces all 75
 sampled degraded images byte-for-byte by SHA-256 and all 1440 committed v1
 CER/WER rows to 1e-9. `tests/test_integrity.py` and

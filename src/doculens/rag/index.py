@@ -117,7 +117,7 @@ class SupportGated:
     shared-term count, never from the wrapped retriever's own score. That is
     deliberate: the fused hybrid score is nearly constant and cannot
     distinguish a real match from the nearest of 52 clauses, which is
-    measured in PLAN.md.
+    measured in docs/DESIGN_DECISIONS.md.
     """
 
     def __init__(self, inner, index: RetrievalIndex, policy: SupportPolicy) -> None:

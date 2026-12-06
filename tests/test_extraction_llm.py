@@ -73,7 +73,7 @@ def test_the_strict_schema_names_exactly_the_known_keys():
 
 
 def test_every_schema_field_carries_a_description():
-    """PLAN.md requires it: `authorised_by` and `service_advisor` are both
+    """docs/DESIGN_DECISIONS.md requires it: `authorised_by` and `service_advisor` are both
     people on an invoice, and nothing in the names says which is which.
     """
     for doc_type in ("invoice", "claim_form"):
@@ -143,7 +143,7 @@ def test_a_fabricated_value_is_flagged_rather_than_trusted():
 
 
 def test_a_hallucinated_value_cannot_clear_a_confidence_threshold():
-    """Session 7 escalates on low confidence; an ungrounded value must be low."""
+    """The agent workflow escalates on low confidence; an ungrounded value must be low."""
     result = _extractor(FABRICATED).extract(_request())
     fields = result.by_key()
     grounded = _extractor(TRUTHFUL).extract(_request()).by_key()
@@ -275,7 +275,7 @@ def test_an_injected_decision_never_appears_as_an_extracted_field():
 
 
 def test_a_schema_violation_is_recorded_not_raised():
-    """The screening comparison in PLAN.md is a count of exactly this."""
+    """The screening comparison in docs/DESIGN_DECISIONS.md is a count of exactly this."""
     extractor = LLMExtractor(
         ScriptedLLM(scenario="invalid_schema"), schema_mode="strict", max_tokens=512
     )
